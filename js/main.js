@@ -1,0 +1,94 @@
+// main.js — tabs, engine status, stats page.
+import { engineReady } from './engine.js';
+import { Trainer } from './trainer.js';
+import { Analyzer } from './analyze.js';
+import { Play } from './play.js';
+import { $, h, loadStats, resetStats, classify } from './ui.js';
+
+let trainer, analyzer, play;
+let trainerStarted = false;
+
+function showTab(name) {
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.id === 'tab-' + name));
+  if (name === 'stats') renderStats();
+  if (name === 'train' && !trainerStarted) { trainerStarted = true; engineReady.then(() => trainer.next()); }
+  history.replaceState(null, '', '#' + name);
+}
+
+document.querySelector('.tabs').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (b) showTab(b.dataset.tab);
+});
+
+trainer = new Trainer((board, dice) => { analyzer.load(board, dice); showTab('analyze'); });
+analyzer = new Analyzer((board, dice, cube) => { showTab('play'); play.newGame({ board, dice, cube }); });
+play = new Play();
+
+engineReady.then(() => {
+  const s = $('#engine-status');
+  s.textContent = 'GNUbg engine ready';
+  s.classList.add('ready');
+});
+
+// Train settings changes → new position
+['#t-type', '#t-phase', '#t-diff'].forEach(sel => $(sel).addEventListener('change', () => trainer.next()));
+
+function renderStats() {
+  const s = loadStats();
+  const root = $('#stats');
+  root.innerHTML = '';
+  const bucket = (title, b) => {
+    const rate = b.n ? 1000 * b.loss / b.n : 0;
+    const order = ['best', 'good', 'doubtful', 'error', 'blunder'];
+    const labels = { best: 'Best', good: 'Good', doubtful: 'Doubtful', error: 'Error', blunder: 'Blunder' };
+    return h('div', { class: 'card' },
+      h('h3', {}, title),
+      h('div', { class: 'big' }, b.n ? rate.toFixed(1) : '—'),
+      h('p', { class: 'small' }, 'Error rate: average equity lost per decision × 1000 (lower is better). Roughly: under 5 is world class, 5–10 expert, 10–20 strong club player.'),
+      h('div', { class: 'kv' }, h('span', {}, 'Decisions'), h('span', {}, b.n),
+        ...order.flatMap(k => [h('span', {}, labels[k]), h('span', {}, b.classes[k] || 0)])));
+  };
+  const all = { n: s.checker.n + s.cube.n, loss: s.checker.loss + s.cube.loss, classes: {} };
+  for (const k of ['best', 'good', 'doubtful', 'error', 'blunder']) all.classes[k] = (s.checker.classes[k] || 0) + (s.cube.classes[k] || 0);
+  root.append(bucket('Overall', all), bucket('Checker play', s.checker), bucket('Cube decisions', s.cube));
+
+  // trend: rolling error rate over last decisions
+  const hist = s.history.slice(-300);
+  const trend = h('div', { class: 'card' }, h('h3', {}, 'Trend (rolling 25 decisions)'));
+  if (hist.length >= 5) {
+    const pts = [];
+    for (let i = 0; i < hist.length; i++) {
+      const win = hist.slice(Math.max(0, i - 24), i + 1);
+      pts.push(1000 * win.reduce((a, x) => a + x.loss, 0) / win.length);
+    }
+    const max = Math.max(...pts, 10);
+    const W = 300, H = 80;
+    const d = pts.map((p, i) => `${i ? 'L' : 'M'}${(i / Math.max(1, pts.length - 1) * W).toFixed(1)},${(H - p / max * (H - 4) - 2).toFixed(1)}`).join(' ');
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('class', 'spark'); svg.setAttribute('preserveAspectRatio', 'none');
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path'); path.setAttribute('d', d);
+    svg.append(path);
+    trend.append(svg, h('p', { class: 'small' }, `Latest: ${pts[pts.length - 1].toFixed(1)} · peak of chart: ${max.toFixed(0)}`));
+  } else trend.append(h('p', { class: 'small' }, 'Play a few more positions to see a trend.'));
+  root.append(trend);
+
+  // blunder log
+  const card = h('div', { class: 'card' }, h('h3', {}, 'Mistakes to review'));
+  if (!s.blunders.length) card.append(h('p', { class: 'small' }, 'Errors and blunders (losing 0.08 or more) show up here so you can try them again.'));
+  const ul = h('ul', { class: 'blunders' });
+  for (const b of s.blunders.slice(0, 40)) {
+    const what = b.scenario === 'checker' ? `${b.dice[0]}-${b.dice[1]}: you ${b.yours}, best ${b.best}` : `${b.scenario === 'take' ? 'Take/pass' : 'Double'}: you ${b.yours}, correct ${b.best}`;
+    ul.append(h('li', {},
+      h('span', {}, h('b', {}, classify(b.loss).label), ` −${b.loss.toFixed(3)} · ${what}`),
+      h('button', { class: 'link', onclick: () => { showTab('train'); trainer.next(b); } }, 'retry')));
+  }
+  card.append(ul);
+  root.append(card);
+
+  root.append(h('div', { class: 'card' }, h('h3', {}, 'Data'),
+    h('p', { class: 'small' }, 'Your stats are stored only in this browser.'),
+    h('div', { class: 'buttons' }, h('button', { onclick: () => { if (confirm('Erase all training stats?')) { resetStats(); renderStats(); } } }, 'Reset stats'))));
+}
+
+const start = (location.hash || '#train').slice(1);
+showTab(['train', 'analyze', 'play', 'stats'].includes(start) ? start : 'train');

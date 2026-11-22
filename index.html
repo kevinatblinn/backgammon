@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Backgammon Trainer</title>
+<meta name="description" content="Backgammon trainer, position analyzer and practice opponent powered by GNU Backgammon, running entirely in your browser.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='18' fill='%23b4532a'/><circle cx='34' cy='34' r='10' fill='%23fff'/><circle cx='66' cy='66' r='10' fill='%23fff'/><circle cx='66' cy='34' r='10' fill='%23fff'/><circle cx='34' cy='66' r='10' fill='%23fff'/></svg>">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">Backgammon<span>Trainer</span></div>
+  <nav class="tabs" role="tablist">
+    <button data-tab="train" class="active">Train</button>
+    <button data-tab="analyze">Analyze</button>
+    <button data-tab="play">Play</button>
+    <button data-tab="stats">Stats</button>
+  </nav>
+  <div id="engine-status" class="engine-status">Loading engine…</div>
+</header>
+
+<main>
+  <!-- TRAIN -->
+  <section id="tab-train" class="tab active">
+    <div class="board-wrap" id="train-board"></div>
+    <aside class="panel">
+      <details class="settings" id="train-settings">
+        <summary>Training settings</summary>
+        <label>Decisions
+          <select id="t-type">
+            <option value="mixed">Complete (80% checker, 20% cube)</option>
+            <option value="checker">Checker play</option>
+            <option value="cube">Cube decisions</option>
+          </select></label>
+        <label>Game phase
+          <select id="t-phase">
+            <option value="mixed">Mixed</option>
+            <option value="opening">Opening</option>
+            <option value="middle">Middle game</option>
+            <option value="end">Endgame / race</option>
+          </select></label>
+        <label>Difficulty
+          <select id="t-diff">
+            <option value="beginner">Beginner (clear best move)</option>
+            <option value="classic" selected>Classic</option>
+            <option value="master">Master (anything goes)</option>
+          </select></label>
+        <label>Analysis depth
+          <select id="t-ply">
+            <option value="1">Fast (1-ply)</option>
+            <option value="2" selected>Standard (2-ply)</option>
+            <option value="3">Strong (3-ply, slower)</option>
+          </select></label>
+        <label class="check"><input type="checkbox" id="t-pips" checked> Show pip counts</label>
+      </details>
+
+      <div class="prompt" id="t-prompt">Getting a position ready…</div>
+      <div class="buttons" id="t-buttons"></div>
+      <div id="t-result"></div>
+      <div class="session" id="t-session"></div>
+    </aside>
+  </section>
+
+  <!-- ANALYZE -->
+  <section id="tab-analyze" class="tab">
+    <div class="board-wrap" id="analyze-board"></div>
+    <aside class="panel">
+      <p class="hint-text">Click points to place checkers. Right-click (or choose Erase) to remove one. You are white, moving toward the bottom-right, and on roll.</p>
+      <div class="seg" id="a-tool">
+        <button data-tool="me" class="active"><span class="dot me"></span>Mine</button>
+        <button data-tool="opp"><span class="dot opp"></span>Opponent</button>
+        <button data-tool="erase">Erase</button>
+      </div>
+      <div class="buttons">
+        <button id="a-start">Starting position</button>
+        <button id="a-clear">Clear</button>
+        <button id="a-swap" title="Flip so the opponent is on roll">Swap sides</button>
+      </div>
+      <div class="row">
+        <label>Dice
+          <span class="dice-pick">
+            <select id="a-d1"><option value="">–</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select>
+            <select id="a-d2"><option value="">–</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select>
+          </span></label>
+        <label>Cube
+          <select id="a-cube">
+            <option value="1:centre">Centred</option>
+            <option value="2:me">2 – mine</option><option value="2:opp">2 – theirs</option>
+            <option value="4:me">4 – mine</option><option value="4:opp">4 – theirs</option>
+            <option value="8:me">8 – mine</option><option value="8:opp">8 – theirs</option>
+          </select></label>
+        <label>Depth
+          <select id="a-ply"><option value="0">0-ply</option><option value="1">1-ply</option><option value="2" selected>2-ply</option><option value="3">3-ply</option></select></label>
+      </div>
+      <p class="small">No dice = cube decision. Checkers left to place: <b id="a-left"></b></p>
+      <div class="row id-row">
+        <input id="a-id" placeholder="Paste GNUbg ID or XGID" spellcheck="false">
+        <button id="a-load">Load</button>
+      </div>
+      <p class="small mono">GNUbg ID: <span id="a-curid"></span> <button class="link" id="a-copy">copy</button></p>
+      <div class="buttons">
+        <button class="primary" id="a-go">Analyze</button>
+        <button id="a-play">Play from here</button>
+      </div>
+      <div id="a-result"></div>
+    </aside>
+  </section>
+
+  <!-- PLAY -->
+  <section id="tab-play" class="tab">
+    <div class="board-wrap" id="play-board"></div>
+    <aside class="panel">
+      <details class="settings">
+        <summary>Game settings</summary>
+        <label>Opponent strength
+          <select id="p-level">
+            <option value="beginner">Beginner</option>
+            <option value="intermediate">Intermediate</option>
+            <option value="expert" selected>Expert</option>
+            <option value="world">World class</option>
+          </select></label>
+        <label class="check"><input type="checkbox" id="p-cube" checked> Use the doubling cube</label>
+        <label class="check"><input type="checkbox" id="p-grade" checked> Grade my moves</label>
+        <label class="check"><input type="checkbox" id="p-autoroll" checked> Roll automatically when I can't double</label>
+      </details>
+      <div class="score" id="p-score"></div>
+      <div class="prompt" id="p-prompt"></div>
+      <div class="buttons" id="p-buttons"></div>
+      <div id="p-hint"></div>
+      <ol class="log" id="p-log"></ol>
+    </aside>
+  </section>
+
+  <!-- STATS -->
+  <section id="tab-stats" class="tab">
+    <div class="stats-wrap" id="stats"></div>
+  </section>
+</main>
+
+<footer>
+  Analysis by <a href="https://www.gnu.org/software/gnubg/">GNU Backgammon</a>, compiled to WebAssembly from
+  <a href="https://github.com/hwatheod/gnubg-web">gnubg-web</a> by Theodore Hwa. Everything runs in your browser; your stats stay on this device.
+  Free software under the <a href="LICENSE">GNU GPL v3</a>.
+</footer>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

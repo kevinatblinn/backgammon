@@ -1,0 +1,97 @@
+// ui.js — shared helpers: classification, tables, storage.
+export const $ = s => document.querySelector(s);
+
+export function h(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === 'class') e.className = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (v !== false && v != null) e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const k of kids.flat()) if (k != null && k !== false) e.append(k.nodeType ? k : String(k));
+  return e;
+}
+
+// GNUbg thresholds: doubtful ≥ .04, bad ≥ .08, very bad ≥ .16
+export function classify(loss) {
+  if (loss <= 0.0005) return { id: 'best', label: 'Best move' };
+  if (loss < 0.04) return { id: 'good', label: 'Good' };
+  if (loss < 0.08) return { id: 'doubtful', label: 'Doubtful' };
+  if (loss < 0.16) return { id: 'error', label: 'Error' };
+  return { id: 'blunder', label: 'Blunder' };
+}
+
+export const fmtEq = x => (x >= 0 ? '+' : '') + x.toFixed(3);
+export const pct = x => (100 * x).toFixed(1) + '%';
+
+// Ranked move list as a table. onPick(move) previews.
+export function movesTable(moves, { yourKey, limit = 8, onPick } = {}) {
+  const best = moves[0]?.eq ?? 0;
+  let shown = moves.slice(0, limit);
+  const yours = moves.find(m => m.key === yourKey);
+  if (yours && !shown.includes(yours)) shown = shown.concat([yours]);
+  const tbody = h('tbody');
+  const table = h('table', { class: 'moves' },
+    h('thead', {}, h('tr', {}, h('th', {}, '#'), h('th', {}, 'Move'), h('th', { class: 'num' }, 'Equity'), h('th', { class: 'num' }, 'Loss'))),
+    tbody);
+  for (const m of shown) {
+    const tr = h('tr', { class: m.key === yourKey ? 'yours' : '' },
+      h('td', {}, m.rank),
+      h('td', {}, m.move, m.key === yourKey ? h('span', { class: 'tag' }, 'you') : null,
+        m.probs ? h('div', { class: 'probs' }, `Win ${pct(m.probs[0])} · G ${pct(m.probs[1])} · BG ${pct(m.probs[2])}  |  ${m.ply}`) : null),
+      h('td', { class: 'num' }, fmtEq(m.eq)),
+      h('td', { class: 'num' }, m.rank === 1 ? '' : (m.eq - best).toFixed(3)));
+    tr.addEventListener('click', () => {
+      table.querySelectorAll('tr.sel').forEach(r => r.classList.remove('sel'));
+      tr.classList.add('sel');
+      onPick && onPick(m);
+    });
+    tbody.append(tr);
+  }
+  return table;
+}
+
+export function cubeTable(c, title) {
+  const opt = Math.max(c.nd, Math.min(c.dt, c.dp));
+  const row = (name, v) => h('tr', {}, h('td', {}, name), h('td', { class: 'num' }, fmtEq(v)),
+    h('td', { class: 'num' }, Math.abs(v - opt) < 1e-9 ? '' : (v - opt).toFixed(3)));
+  return h('div', {},
+    title ? h('p', { class: 'small' }, title) : null,
+    h('table', { class: 'moves cube-table' },
+      h('thead', {}, h('tr', {}, h('th', {}, 'Cube action'), h('th', { class: 'num' }, 'Equity'), h('th', { class: 'num' }, ''))),
+      h('tbody', {}, row('No double', c.nd), row('Double, take', c.dt), row('Double, pass', c.dp))),
+    h('p', {}, h('b', {}, 'Proper action: '), c.proper),
+    c.probs ? h('p', { class: 'probs' }, `Cubeless: win ${pct(c.probs[0])}, gammon ${pct(c.probs[1])}, backgammon ${pct(c.probs[2])} · opp gammon ${pct(c.probs[4])}`) : null);
+}
+
+// ---------- storage ----------
+const KEY = 'bgtrainer.v1';
+const blank = () => ({
+  checker: { n: 0, loss: 0, classes: {} },
+  cube: { n: 0, loss: 0, classes: {} },
+  history: [],      // { t, type, loss }
+  blunders: [],     // { t, type, id, dice, scenario, loss, yours, best }
+  play: { h: 0, c: 0, games: 0 },
+});
+export function loadStats() {
+  try { return Object.assign(blank(), JSON.parse(localStorage.getItem(KEY)) || {}); }
+  catch { return blank(); }
+}
+export function saveStats(s) { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch {} }
+export function resetStats() { saveStats(blank()); }
+
+export function recordDecision(rec) {
+  const s = loadStats();
+  const bucket = s[rec.type];
+  const cls = classify(rec.loss).id;
+  bucket.n++; bucket.loss += rec.loss;
+  bucket.classes[cls] = (bucket.classes[cls] || 0) + 1;
+  s.history.push({ t: Date.now(), type: rec.type, loss: +rec.loss.toFixed(4) });
+  if (s.history.length > 1000) s.history.splice(0, s.history.length - 1000);
+  if (rec.loss >= 0.08) {
+    s.blunders.unshift({ t: Date.now(), ...rec, loss: +rec.loss.toFixed(4) });
+    if (s.blunders.length > 200) s.blunders.length = 200;
+  }
+  saveStats(s);
+  return s;
+}
