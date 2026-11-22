@@ -88,7 +88,7 @@ export class Play {
   async humanMove(dice, gen) {
     if (gen !== this.gen) return;
     this.dice = dice;
-    this.preview = null;
+    this.preview = null; this.hint = null;
     $('#p-hint').innerHTML = '';
     const board = this.boardFor('h');
     this.input = new MoveInput(board, dice);
@@ -105,7 +105,7 @@ export class Play {
     this.input.autoSelect();
     this.prompt(`You rolled ${dice[0]}-${dice[1]}.`);
     this.buttons([
-      h('button', { onclick: () => { this.input.undo(); this.redraw(); } }, 'Undo'),
+      h('button', { onclick: () => { this.hint = null; this.input.undo(); this.redraw(); } }, 'Undo'),
       h('button', { class: 'primary', id: 'p-done', disabled: true, onclick: () => this.humanDone(gen) }, 'Done'),
       h('button', { onclick: () => this.hint() }, 'Hint'),
     ]);
@@ -114,7 +114,7 @@ export class Play {
 
   click(t) {
     if (!this.input) return;
-    this.preview = null;
+    this.preview = null; this.hint = null;
     if (t.kind === 'dice') { this.input.undo(); this.redraw(); return; }
     if (this.input.click(t)) this.redraw();
   }
@@ -123,7 +123,7 @@ export class Play {
     if (!this.input) return;
     if (this.preview) { this.draw({ board: this.preview, dice: this.dice, diceOwner: 'me' }); return; }
     const v = this.input.viewState();
-    this.draw({ ...v, dice: this.dice, diceOwner: 'me' });
+    this.draw({ ...v, dice: this.dice, diceOwner: 'me', hint: this.hint });
     const d = $('#p-done'); if (d) d.disabled = !this.input.complete;
   }
 
@@ -131,9 +131,15 @@ export class Play {
     const board = this.boardFor('h');
     $('#p-hint').innerHTML = '<p class="small">Thinking…</p>';
     const moves = this.analysisP ? await this.analysisP : await analyzeMoves(board, this.dice, { plies: 2, cube: this.cubeFor('h') });
+    if (!this.input) return;
+    this.preview = null;
+    const st = this.input.hintStep(moves[0].key);
+    this.hint = st ? { from: st.from, to: st.to } : null;
     $('#p-hint').innerHTML = '';
-    $('#p-hint').append(movesTable(moves, { limit: 5, onPick: m => { this.preview = BG.applyNotation(board, m.move); this.redraw(); } }),
+    $('#p-hint').append(h('p', {}, h('b', {}, 'Best: '), moves[0].move, ' — the blue ring shows the first checker to move.'),
+      movesTable(moves, { limit: 5, onPick: m => { this.hint = null; this.preview = BG.applyNotation(board, m.move); this.redraw(); } }),
       h('p', { class: 'small' }, 'Click a move to preview it; click the board to keep playing.'));
+    this.redraw();
   }
 
   async humanDone(gen) {

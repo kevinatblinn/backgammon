@@ -125,6 +125,23 @@ export class BoardView {
       el('text', { x: TRAYX + TRAYW / 2, y: H / 2 - 34, class: 'pips' }, s).textContent = pips(b.opp);
     }
 
+    // movable checkers: ring on the top checker; selected: brighter ring
+    for (const src of state.sources || []) {
+      const p = this.topSpot(b, src);
+      if (p) el('circle', { cx: p.x, cy: p.y, r: R + 1, class: 'ring ' + (state.selected === src ? 'ring-sel' : 'ring-src') }, s);
+    }
+    if (state.selected != null && state.selected >= 0 && !(state.sources || new Set()).has(state.selected)) {
+      const p = this.topSpot(b, state.selected);
+      if (p) el('circle', { cx: p.x, cy: p.y, r: R + 1, class: 'ring ring-sel' }, s);
+    }
+    // hint: pulsing ring on the checker to move and a dashed target
+    if (state.hint) {
+      const p = this.topSpot(b, state.hint.from);
+      if (p) el('circle', { cx: p.x, cy: p.y, r: R + 2, class: 'ring ring-hint' }, s);
+      const t = this.landingSpot(b, state.hint.to);
+      if (t) el('circle', { cx: t.x, cy: t.y, r: R - 1, class: 'hint-target' }, s);
+    }
+
     if (state.message) {
       const g = el('g', { class: 'board-msg' }, s);
       const t = el('text', { x: LQ + 3 * PW, y: H / 2 + 6 }, g);
@@ -136,12 +153,12 @@ export class BoardView {
     for (let i = 0; i < 24; i++) {
       const { x, top } = pointGeom(i);
       const r = el('rect', { x: x - PW / 2, y: top ? TOP : H / 2, width: PW, height: H / 2 - TOP,
-        class: 'hit' + (state.sources?.has(i) ? ' hit-src' : '') + (state.selected === i ? ' hit-sel' : '') }, s);
+        class: 'hit' }, s);
       r.addEventListener('click', e => click({ kind: 'point', index: i }, e));
       r.addEventListener('contextmenu', e => click({ kind: 'point', index: i, alt: true }, e));
     }
     const barMe = el('rect', { x: BARX, y: H / 2, width: BARW, height: H / 2 - TOP,
-      class: 'hit' + (state.sources?.has(24) ? ' hit-src' : '') + (state.selected === 24 ? ' hit-sel' : '') }, s);
+      class: 'hit' }, s);
     barMe.addEventListener('click', e => click({ kind: 'bar', side: 'me' }, e));
     barMe.addEventListener('contextmenu', e => click({ kind: 'bar', side: 'me', alt: true }, e));
     const barOpp = el('rect', { x: BARX, y: TOP, width: BARW, height: H / 2 - TOP, class: 'hit' }, s);
@@ -154,6 +171,24 @@ export class BoardView {
     cubeHit.addEventListener('click', e => click({ kind: 'cube' }, e));
     const diceHit = el('rect', { x: RQ, y: H / 2 - 30, width: 6 * PW, height: 60, class: 'hit' }, s);
     diceHit.addEventListener('click', e => click({ kind: 'dice' }, e));
+  }
+
+  // center of my top checker at index (0..23 point, 24 bar)
+  topSpot(b, i) {
+    const n = b.me[i];
+    if (!n) return null;
+    if (i === 24) return { x: BARX + BARW / 2, y: H / 2 + R + 30 };
+    const { x, top } = pointGeom(i);
+    const k = Math.min(n, 5) - 1;
+    return { x, y: top ? TOP + R + 1 + k * 2 * R : BOT - R - 1 - k * 2 * R };
+  }
+
+  // where a checker of mine would land on index i (-1 = off tray)
+  landingSpot(b, i) {
+    if (i === -1) return { x: TRAYX + TRAYW / 2, y: H / 2 + 100 };
+    const { x, top } = pointGeom(i);
+    const k = Math.min(b.me[i], 4);
+    return { x, y: top ? TOP + R + 1 + k * 2 * R : BOT - R - 1 - k * 2 * R };
   }
 
   stack({ x, top }, n, who, idx) {

@@ -81,8 +81,14 @@ main { max-width: 1280px; margin: 0 auto; padding: 16px; }
 .bg-board .last-mark { fill: #f2c94c; }
 .bg-board .board-msg text { fill: #fff; font-size: 20px; font-weight: 700; text-anchor: middle; paint-order: stroke; stroke: #0007; stroke-width: 4px; }
 .bg-board .hit { fill: transparent; cursor: pointer; }
-.bg-board .hit-src { fill: rgba(242, 201, 76, .13); }
-.bg-board .hit-sel { fill: rgba(242, 201, 76, .32); }
+.bg-board .ring { fill: none; pointer-events: none; }
+.bg-board .ring-src { stroke: #f2c94c; stroke-width: 2; opacity: .75; }
+.bg-board .ring-sel { stroke: #ffd84d; stroke-width: 4; }
+.bg-board .ring-hint { stroke: #4fc3f7; stroke-width: 4; animation: pulse 1s ease-in-out infinite; }
+.bg-board .hint-target { fill: rgba(79, 195, 247, .25); stroke: #4fc3f7; stroke-width: 3; stroke-dasharray: 6 4; pointer-events: none; }
+@keyframes pulse { 50% { opacity: .35; } }
+.attempt { border-radius: 12px; padding: 12px 14px; margin: 8px 0 12px; background: #fdf1d8; border: 1px solid #ecd39a; }
+.attempt b { font-size: 18px; display: block; margin-bottom: 2px; }
 .bg-board .hit-off { fill: rgba(242, 201, 76, .35); }
 
 /* ---------- panel ---------- */

@@ -105,6 +105,7 @@ export class Trainer {
   presentChecker(board, dice, analysis, ph) {
     if (this.stale()) return;
     this.state = { scenario: 'checker', board, dice, analysis, ph };
+    this.attempts = 0; this.hintUsed = false; this.hint = null; this.firstLoss = 0;
     this.input = new MoveInput(board, dice);
     this.input.autoSelect();
     this.setPrompt(`You rolled ${dice[0]}-${dice[1]}. Make your move.`);
@@ -115,16 +116,29 @@ export class Trainer {
   checkerButtons() {
     const done = h('button', { class: 'primary', disabled: !this.input.complete, onclick: () => this.submitChecker() }, 'Done');
     this.setButtons([
-      h('button', { onclick: () => { this.input.undo(); this.draw(); } }, 'Undo'),
+      h('button', { onclick: () => { this.hint = null; this.input.undo(); this.draw(); } }, 'Undo'),
+      h('button', { onclick: () => this.showHint() }, 'Hint'),
       done,
       h('button', { onclick: () => this.next() }, 'Skip'),
     ]);
   }
 
+  async showHint() {
+    if (this.done) return;
+    const moves = await this.state.analysis;
+    const st = this.input.hintStep(moves[0].key);
+    if (this.attempts === 0) this.hintUsed = true; // only a hint before the first try skips stats
+    if (!st) { this.hint = null; this.draw(); return; }
+    this.hint = { from: st.from, to: st.to };
+    const name = i => (i === 24 ? 'the bar' : i === -1 ? 'off' : String(i + 1));
+    this.setPrompt(`Hint: move a checker from ${name(st.from)} to ${name(st.to)}.`);
+    this.draw();
+  }
+
   onBoardClick(t) {
     if (!this.state || this.done || this.state.scenario !== 'checker') return;
-    if (t.kind === 'dice') { this.input.undo(); this.draw(); return; }
-    if (this.input.click(t)) this.draw();
+    if (t.kind === 'dice') { this.hint = null; this.input.undo(); this.draw(); return; }
+    if (this.input.click(t)) { this.hint = null; this.draw(); }
   }
 
   draw() {
@@ -136,7 +150,7 @@ export class Trainer {
         this.view.render({ board: this.preview, dice: st.dice, usedDice: [], showPips, cube: { value: 1, owner: 'centre' } });
       } else {
         const v = this.input.viewState();
-        this.view.render({ ...v, dice: st.dice, showPips, cube: { value: 1, owner: 'centre' } });
+        this.view.render({ ...v, dice: st.dice, showPips, cube: { value: 1, owner: 'centre' }, hint: this.done ? null : this.hint });
         const b = $('#t-buttons .primary');
         if (b && !this.done) b.disabled = !this.input.complete;
       }
@@ -150,21 +164,73 @@ export class Trainer {
   async submitChecker() {
     if (!this.input.complete || this.done) return;
     this.done = true;
+    this.hint = null;
     this.setPrompt('Analyzing…');
     this.setButtons([]);
     const moves = await this.state.analysis;
     const yourKey = this.input.resultKey;
-    const yours = moves.find(m => m.key === yourKey);
-    const loss = yours ? moves[0].eq - yours.eq : 0;
-    const cls = classify(loss);
+    const idx = moves.findIndex(m => m.key === yourKey);
+    const yours = moves[idx];
+    const loss = yours ? Math.max(0, moves[0].eq - yours.eq) : 0;
     const yourText = yours ? yours.move : BG.formatMove(this.input.steps);
-    this.record({ type: 'checker', scenario: 'checker', id: BG.positionId(this.state.board), dice: this.state.dice, loss, yours: yourText, best: moves[0].move });
+    this.attempts++;
+    if (this.attempts === 1) {
+      if (!this.hintUsed) this.record({ type: 'checker', scenario: 'checker', id: BG.positionId(this.state.board), dice: this.state.dice, loss, yours: yourText, best: moves[0].move });
+      this.firstLoss = loss;
+    }
+    if (loss > 0.0005) return this.showAttempt(moves, idx, loss, yourText);
+    this.showAnswer(moves, yourKey, yourText, true);
+  }
 
-    this.setPrompt(`${this.state.dice[0]}-${this.state.dice[1]}: you played ${yourText}`);
+  showAttempt(moves, idx, loss, yourText) {
+    const d = this.state.dice;
+    this.setPrompt(`${d[0]}-${d[1]}: you played ${yourText}`);
     const res = $('#t-result');
     res.innerHTML = '';
-    res.append(
-      h('div', { class: 'verdict ' + cls.id }, h('b', {}, cls.label), loss > 0.0005 ? `You lost ${loss.toFixed(3)} equity. Best: ${moves[0].move}` : 'That is GNUbg\'s top choice.'),
+    res.append(h('div', { class: 'attempt' },
+      h('b', {}, 'Not the top move'),
+      `Your play ranks #${idx + 1} of ${moves.length} legal moves (${classify(loss).label.toLowerCase()}, −${loss.toFixed(3)}).`,
+      this.attempts > 1 ? ` Try ${this.attempts}.` : ''));
+    this.setButtons([
+      h('button', { class: 'primary', onclick: () => this.retry() }, 'Try again'),
+      h('button', { onclick: () => this.showAnswer(moves, this.input.resultKey, yourText, false) }, 'Show answer'),
+      h('button', { onclick: () => this.next() }, 'Skip'),
+    ]);
+    this.draw();
+  }
+
+  retry() {
+    this.done = false;
+    this.preview = null;
+    this.input.reset();
+    this.input.autoSelect();
+    $('#t-result').innerHTML = '';
+    const d = this.state.dice;
+    this.setPrompt(`Try again: ${d[0]}-${d[1]}.`);
+    this.checkerButtons();
+    this.draw();
+  }
+
+  showAnswer(moves, yourKey, yourText, foundBest) {
+    this.done = true;
+    const d = this.state.dice;
+    const first = this.firstLoss || 0;
+    let verdict;
+    if (foundBest && this.attempts === 1) {
+      verdict = h('div', { class: 'verdict best' }, h('b', {}, 'Best move'), 'That is GNUbg\'s top choice.');
+    } else if (foundBest) {
+      const c = classify(first);
+      verdict = h('div', { class: 'verdict good' }, h('b', {}, `Found it on try ${this.attempts}`),
+        `First try was ${c.label.toLowerCase()} (−${first.toFixed(3)}); that's what counts in your stats.`);
+    } else {
+      const c = classify(first);
+      verdict = h('div', { class: 'verdict ' + c.id }, h('b', {}, c.label), `Best: ${moves[0].move}. Your first try lost ${first.toFixed(3)}.`);
+    }
+    this.setPrompt(`${d[0]}-${d[1]}: you played ${yourText}`);
+    const res = $('#t-result');
+    res.innerHTML = '';
+    res.append(verdict,
+      this.hintUsed ? h('p', { class: 'small' }, 'You used a hint, so this position wasn\'t counted in your stats.') : null,
       movesTable(moves, { yourKey, onPick: m => { this.preview = BG.applyNotation(this.state.board, m.move); this.draw(); } }),
       h('p', { class: 'small' }, 'Click a move to see it on the board.'));
     this.setButtons([

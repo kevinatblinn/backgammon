@@ -95,6 +95,20 @@ export class MoveInput {
     return true;
   }
 
+  // Next step toward the move whose result has `targetKey`. Resets the
+  // partial move first if what's been played can't reach it.
+  hintStep(targetKey) {
+    const find = () => {
+      const n = this.steps.length;
+      const s = this.compatible().find(q => key(q.board) === targetKey);
+      return s ? (s.steps[n] || null) : null;
+    };
+    let st = find();
+    if (!st && this.steps.length && !(this.complete && this.resultKey === targetKey)) { this.reset(); st = find(); }
+    if (st) this.selected = st.from;
+    return st;
+  }
+
   reset() { this.steps = []; this.board = this.start; this.selected = null; }
 
   viewState() {
