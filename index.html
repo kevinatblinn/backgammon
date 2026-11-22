@@ -130,8 +130,17 @@
             <option value="expert" selected>Expert</option>
             <option value="world">World class</option>
           </select></label>
+        <label>Game type
+          <select id="p-match">
+            <option value="0">Money game (single games)</option>
+            <option value="1">1-point match</option>
+            <option value="3">3-point match</option>
+            <option value="5">5-point match</option>
+            <option value="7">7-point match</option>
+          </select></label>
         <label class="check"><input type="checkbox" id="p-cube" checked> Use the doubling cube</label>
-        <label class="check"><input type="checkbox" id="p-grade" checked> Grade my moves</label>
+        <label class="check"><input type="checkbox" id="p-auto"> Auto-play my moves when bearing off or in a pure race</label>
+        <label class="check"><input type="checkbox" id="p-grade" checked> Grade my moves and cube decisions</label>
         <label class="check"><input type="checkbox" id="p-autoroll" checked> Roll automatically when I can't double</label>
         <label class="check"><input type="checkbox" class="quick-pref"> One-tap moves (tap a checker to move it; tap the dice to swap which die goes first)</label>
       </details>

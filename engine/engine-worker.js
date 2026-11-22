@@ -5,12 +5,15 @@ importScripts('gnubg.js');
 let M = null;
 let out = [];
 
+// ?match=N starts a match engine (starting a new game mid-match crashes this
+// build, so each match length gets its own fresh worker).
+const matchLen = +(new URLSearchParams(self.location.search).get('match') || 0);
 const INIT = [
   'set player 0 human',
   'set player 1 human',
   'set jacoby off',
   'set beavers 0',
-  'new game',
+  matchLen ? `new match ${matchLen}` : 'new game',
   'set turn somebody',
 ];
 

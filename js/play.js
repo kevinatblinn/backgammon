@@ -1,6 +1,6 @@
-// play.js — money game against GNUbg.
+// play.js — money games and matches against GNUbg.
 import * as BG from './bg.js';
-import { analyzeMoves, analyzeCube } from './engine.js';
+import { createEngine, mainEngine } from './engine.js';
 import { BoardView } from './board.js';
 import { MoveInput } from './input.js';
 import { $, h, classify, movesTable, loadStats, saveStats, prefs } from './ui.js';
@@ -19,34 +19,79 @@ const LEVELS = {
   world: { plies: 2, temp: 0, cubePlies: 2 },
 };
 
+// All checkers in the home board (bearing off), or no contact left.
+function autoEligible(b) {
+  if (BG.isRace(b)) return true;
+  for (let i = 6; i < 25; i++) if (b.me[i]) return false;
+  return true;
+}
+
 export class Play {
   constructor() {
     this.view = new BoardView($('#play-board'), { onClick: t => this.click(t) });
     this.gen = 0;
+    this.match = null;           // { length, h, c, crawfordGame, crawfordUsed, over }
+    this.engine = mainEngine;
+    this.cube = { value: 1, owner: 'centre' };
     this.drawScore();
     this.idle();
+    $('#p-match').addEventListener('change', () => this.drawScore());
   }
 
   level() { return LEVELS[$('#p-level').value]; }
   cubeOn() { return $('#p-cube').checked; }
+  grading() { return $('#p-grade').checked; }
   cubeFor(who) {
     const { value, owner } = this.cube;
     return { value, owner: owner === 'centre' ? 'centre' : owner === who ? 'me' : 'opp' };
   }
+  matchFor(who) {
+    const m = this.match;
+    if (!m) return null;
+    return { length: m.length, me: m[who], opp: m[who === 'h' ? 'c' : 'h'], crawford: m.crawfordGame };
+  }
+  opts(who, extra = {}) { return { cube: this.cubeFor(who), match: this.matchFor(who), ...extra }; }
   boardFor(who) { return who === 'h' ? { me: this.h, opp: this.c } : { me: this.c, opp: this.h }; }
 
-  idle() {
-    this.h = BG.startBoard().me; this.c = BG.startBoard().opp;
-    this.cube = { value: 1, owner: 'centre' };
-    this.draw({});
-    this.prompt('Ready when you are.');
-    this.buttons([h('button', { class: 'primary', onclick: () => this.newGame() }, 'New game')]);
+  mayDouble(who) {
+    if (!this.cubeOn()) return false;
+    if (this.cube.owner !== 'centre' && this.cube.owner !== who) return false;
+    const m = this.match;
+    if (m && (m.crawfordGame || m[who] + this.cube.value >= m.length)) return false;
+    return true;
   }
 
+  idle() {
+    const s = BG.startBoard();
+    this.h = s.me; this.c = s.opp;
+    this.draw({});
+    this.prompt('Ready when you are.');
+    this.buttons([h('button', { class: 'primary', onclick: () => this.newGame() }, 'Start')]);
+  }
+
+  // Start the next game, or a new match/session if the setting changed or the match ended.
   newGame(from) {
+    const want = +$('#p-match').value;
+    const continuing = this.match && !this.match.over && this.match.length === want;
+    if (!continuing) {
+      if (want) {
+        if (this.engine.match !== want) {
+          if (this.engine !== mainEngine) this.engine.terminate();
+          this.engine = createEngine(want);
+        }
+        this.match = { length: want, h: 0, c: 0, crawfordGame: false, crawfordUsed: false, over: false };
+      } else {
+        if (this.engine !== mainEngine) { this.engine.terminate(); this.engine = mainEngine; }
+        this.match = null;
+      }
+      $('#p-log').innerHTML = '';
+      if (want) this.log(`New ${want}-point match.`);
+    }
+    this.drawScore();
     const gen = ++this.gen;
-    this.input = null; this.preview = null; this.lastMove = [];
-    $('#p-log').innerHTML = ''; $('#p-hint').innerHTML = '';
+    this.input = null; this.preview = null; this.lastMove = []; this.hint = null;
+    $('#p-hint').innerHTML = '';
+    if (this.match && this.match.crawfordGame) this.log('Crawford game: no doubling this game.');
     if (from) {
       this.h = from.board.me.slice(); this.c = from.board.opp.slice();
       this.cube = from.cube && from.cube.value > 1 ? { value: from.cube.value, owner: from.cube.owner === 'me' ? 'h' : 'c' } : { value: 1, owner: 'centre' };
@@ -62,7 +107,11 @@ export class Play {
 
   async opening(gen) {
     let a, b;
-    do { a = die(); b = die(); } while (a === b && this.log(`Opening roll: both rolled ${a}, rolling again.`) !== false);
+    for (;;) {
+      a = die(); b = die();
+      if (a !== b) break;
+      this.log(`Opening roll: both rolled ${a}, rolling again.`);
+    }
     this.draw({ dice: [a, b], diceOwner: a > b ? 'me' : 'opp' });
     this.prompt(`You rolled ${a}, GNUbg rolled ${b}. ${a > b ? 'You go first.' : 'GNUbg goes first.'}`);
     this.buttons([]);
@@ -74,26 +123,41 @@ export class Play {
   // ---------- human ----------
   humanPreRoll(gen) {
     if (gen !== this.gen) return;
-    this.input = null; this.preview = null;
-    const canDouble = this.cubeOn() && (this.cube.owner === 'centre' || this.cube.owner === 'h');
+    this.input = null; this.preview = null; this.hint = null;
+    const canDouble = this.mayDouble('h');
     if (!canDouble && $('#p-autoroll').checked) return this.humanMove([die(), die()], gen);
+    // grade the double / no-double decision in the background
+    this.cubeCheck = canDouble && this.grading() ? this.engine.analyzeCube(this.boardFor('h'), this.opts('h', { plies: 2 })) : null;
     this.draw({});
     this.prompt('Your turn.');
     this.buttons([
-      h('button', { class: 'primary', onclick: () => this.humanMove([die(), die()], gen) }, 'Roll'),
+      h('button', { class: 'primary', onclick: () => { this.gradeNoDouble(); this.humanMove([die(), die()], gen); } }, 'Roll'),
       canDouble ? h('button', { onclick: () => this.humanDouble(gen) }, `Double to ${this.cube.value * 2}`) : null,
     ].filter(Boolean));
+  }
+
+  gradeNoDouble() {
+    const p = this.cubeCheck;
+    this.cubeCheck = null;
+    if (!p) return;
+    p.then(c => {
+      if (!c) return;
+      const dEq = Math.min(c.dt, c.dp), loss = Math.max(0, dEq - c.nd);
+      if (loss > 0.0005) {
+        const cls = classify(loss);
+        this.log(`You didn't double — ${cls.label} (−${loss.toFixed(3)}). GNUbg: ${c.proper}.`, 'me cube-' + cls.id);
+        this.cubeVerdict(cls, `You should have doubled. GNUbg: ${c.proper}.`, loss);
+      }
+    }).catch(() => {});
   }
 
   async humanMove(dice, gen) {
     if (gen !== this.gen) return;
     this.dice = dice;
     this.preview = null; this.hint = null;
-    $('#p-hint').innerHTML = '';
     const board = this.boardFor('h');
     this.input = new MoveInput(board, dice);
     this.input.quick = prefs().quick;
-    this.analysisP = $('#p-grade').checked && !this.input.noMove ? analyzeMoves(board, dice, { plies: 2, cube: this.cubeFor('h') }) : null;
     if (this.input.noMove) {
       this.draw({ dice, diceOwner: 'me' });
       this.prompt(`You rolled ${dice[0]}-${dice[1]}: no legal move.`);
@@ -103,14 +167,36 @@ export class Play {
       await sleep(1400);
       return this.compTurn(gen);
     }
+    const eligible = autoEligible(board);
+    if (eligible && $('#p-auto').checked) return this.autoMove(gen);
+    this.analysisP = this.grading() ? this.engine.analyzeMoves(board, dice, this.opts('h', { plies: 2 })) : null;
     this.input.autoSelect();
     this.prompt(`You rolled ${dice[0]}-${dice[1]}.`);
     this.buttons([
       h('button', { onclick: () => { this.hint = null; this.input.undo(); this.redraw(); } }, 'Undo'),
       h('button', { class: 'primary', id: 'p-done', disabled: true, onclick: () => this.humanDone(gen) }, 'Done'),
-      h('button', { onclick: () => this.hint() }, 'Hint'),
+      eligible ? h('button', { onclick: () => this.autoMove(gen) }, 'Auto') : h('button', { onclick: () => this.showHint() }, 'Hint'),
     ]);
     this.redraw();
+  }
+
+  // Let GNUbg play the human's move (races and bear-offs).
+  async autoMove(gen) {
+    const board = this.boardFor('h'), dice = this.dice;
+    this.input = null;
+    this.buttons([]);
+    this.prompt(`You rolled ${dice[0]}-${dice[1]} — auto-playing…`);
+    this.draw({ dice, diceOwner: 'me' });
+    const [moves] = await Promise.all([this.engine.analyzeMoves(board, dice, this.opts('h', { plies: 2 })), sleep(500)]);
+    if (gen !== this.gen) return;
+    const after = BG.applyNotation(board, moves[0].move);
+    this.h = after.me; this.c = after.opp;
+    this.lastMove = [];
+    this.log(`You (auto): ${dice[0]}-${dice[1]} ${moves[0].move}`, 'me');
+    this.draw({ dice, diceOwner: 'me', usedDice: dice[0] === dice[1] ? [1, 1, 1, 1] : dice });
+    if (BG.offCount(this.h) === 15) return this.endGame('h');
+    await sleep(500);
+    this.compTurn(gen);
   }
 
   click(t) {
@@ -128,10 +214,10 @@ export class Play {
     const d = $('#p-done'); if (d) d.disabled = !this.input.complete;
   }
 
-  async hint() {
+  async showHint() {
     const board = this.boardFor('h');
     $('#p-hint').innerHTML = '<p class="small">Thinking…</p>';
-    const moves = this.analysisP ? await this.analysisP : await analyzeMoves(board, this.dice, { plies: 2, cube: this.cubeFor('h') });
+    const moves = this.analysisP ? await this.analysisP : await this.engine.analyzeMoves(board, this.dice, this.opts('h', { plies: 2 }));
     if (!this.input) return;
     this.preview = null;
     const st = this.input.hintStep(moves[0].key);
@@ -145,13 +231,12 @@ export class Play {
 
   async humanDone(gen) {
     if (!this.input || !this.input.complete) return;
-    const inp = this.input, before = this.boardFor('h'), dice = this.dice;
+    const inp = this.input, dice = this.dice;
     this.input = null;
     this.h = inp.board.me; this.c = inp.board.opp;
     this.lastMove = [];
     $('#p-hint').innerHTML = '';
-    const text = BG.formatMove(inp.steps);
-    const li = this.log(`You: ${dice[0]}-${dice[1]} ${text}`, 'me');
+    const li = this.log(`You: ${dice[0]}-${dice[1]} ${BG.formatMove(inp.steps)}`, 'me');
     if (this.analysisP) {
       const yourKey = inp.resultKey;
       this.analysisP.then(moves => {
@@ -159,37 +244,55 @@ export class Play {
         if (!y) return;
         const loss = moves[0].eq - y.eq, c = classify(loss);
         li.textContent = `You: ${dice[0]}-${dice[1]} ${y.move}` + (loss > 0.0005 ? ` — ${c.label} (−${loss.toFixed(3)}; best ${moves[0].move})` : ' ✓');
-      });
+      }).catch(() => {});
     }
     if (BG.offCount(this.h) === 15) return this.endGame('h');
     this.compTurn(gen);
   }
 
   async humanDouble(gen) {
+    this.cubeCheck = null;
     this.buttons([]);
+    const v = this.cube.value * 2;
     this.prompt('GNUbg is considering your double…');
-    const c = await analyzeCube(this.boardFor('h'), { plies: Math.max(1, this.level().cubePlies), cube: this.cubeFor('h') });
+    const board = this.boardFor('h');
+    const [c, g] = await Promise.all([
+      this.engine.analyzeCube(board, this.opts('h', { plies: Math.max(1, this.level().cubePlies) })),
+      this.grading() ? this.engine.analyzeCube(board, this.opts('h', { plies: 2 })) : null,
+    ]);
     if (gen !== this.gen) return;
+    if (g) {
+      const dEq = Math.min(g.dt, g.dp), opt = Math.max(g.nd, dEq), loss = Math.max(0, opt - dEq);
+      const cls = classify(loss);
+      this.cubeVerdict(cls, loss > 0.0005 ? `Doubling was a mistake. GNUbg: ${g.proper}.` : `Good double. GNUbg: ${g.proper}.`, loss);
+      this.log(`Your double — ${loss > 0.0005 ? `${cls.label} (−${loss.toFixed(3)})` : 'correct ✓'}. GNUbg: ${g.proper}.`, 'me');
+    }
     const take = !c || c.shouldTake;
     if (!take) {
-      this.log(`You double to ${this.cube.value * 2}. GNUbg passes.`, 'me');
+      this.log(`You double to ${v}. GNUbg passes.`, 'me');
       return this.endGame('h', this.cube.value);
     }
-    this.cube = { value: this.cube.value * 2, owner: 'c' };
-    this.log(`You double to ${this.cube.value}. GNUbg takes.`, 'me');
+    this.cube = { value: v, owner: 'c' };
+    this.log(`You double to ${v}. GNUbg takes.`, 'me');
     this.draw({});
     await sleep(700);
     this.humanMove([die(), die()], gen);
+  }
+
+  // Show a small verdict box for a cube decision.
+  cubeVerdict(cls, text, loss) {
+    const el = $('#p-hint');
+    el.innerHTML = '';
+    el.append(h('div', { class: 'verdict ' + cls.id }, h('b', {}, loss > 0.0005 ? cls.label : 'Correct'), text));
   }
 
   // ---------- computer ----------
   async compTurn(gen) {
     if (gen !== this.gen) return;
     this.draw({});
-    const lv = this.level();
-    if (this.cubeOn() && (this.cube.owner === 'centre' || this.cube.owner === 'c')) {
+    if (this.mayDouble('c')) {
       this.prompt('GNUbg is thinking…');
-      const c = await analyzeCube(this.boardFor('c'), { plies: lv.cubePlies, cube: this.cubeFor('c') });
+      const c = await this.engine.analyzeCube(this.boardFor('c'), this.opts('c', { plies: this.level().cubePlies }));
       if (gen !== this.gen) return;
       if (c && c.shouldDouble) return this.compOffers(gen);
     }
@@ -198,17 +301,37 @@ export class Play {
 
   compOffers(gen) {
     const v = this.cube.value * 2;
+    // analysis for grading the take/pass, from GNUbg's (the doubler's) side
+    const gradeP = this.grading() ? this.engine.analyzeCube(this.boardFor('c'), this.opts('c', { plies: 2 })) : null;
+    const grade = async took => {
+      const g = gradeP && await gradeP;
+      if (!g) return;
+      const best = Math.min(g.dt, g.dp), loss = Math.max(0, (took ? g.dt : g.dp) - best);
+      const right = g.dt <= g.dp ? 'take' : 'pass';
+      const cls = classify(loss);
+      this.cubeVerdict(cls, loss > 0.0005
+        ? `You should ${right}. You lost ${loss.toFixed(3)}. GNUbg: ${g.proper}.`
+        : `${right[0].toUpperCase() + right.slice(1)} is right. GNUbg: ${g.proper}.`, loss);
+      this.log(`Your ${took ? 'take' : 'pass'} — ${loss > 0.0005 ? `${cls.label} (−${loss.toFixed(3)}; should ${right})` : 'correct ✓'}`, 'me');
+    };
     this.prompt(`GNUbg doubles to ${v}. Take or pass?`);
     this.draw({ message: `GNUbg doubles to ${v}` });
     this.buttons([
       h('button', { class: 'primary', onclick: async () => {
+        this.buttons([]);
         this.cube = { value: v, owner: 'h' };
         this.log(`GNUbg doubles to ${v}. You take.`);
-        this.buttons([]); this.draw({});
-        await sleep(500);
+        await grade(true);
+        this.draw({});
+        await sleep(600);
         this.compMove([die(), die()], gen);
       } }, 'Take'),
-      h('button', { onclick: () => { this.log(`GNUbg doubles to ${v}. You pass.`); this.endGame('c', this.cube.value); } }, 'Pass'),
+      h('button', { onclick: async () => {
+        this.buttons([]);
+        this.log(`GNUbg doubles to ${v}. You pass.`);
+        await grade(false);
+        this.endGame('c', this.cube.value);
+      } }, 'Pass'),
     ]);
   }
 
@@ -219,7 +342,7 @@ export class Play {
     this.draw({ dice, diceOwner: 'opp' });
     const lv = this.level();
     const board = this.boardFor('c');
-    const [moves] = await Promise.all([analyzeMoves(board, dice, { plies: lv.plies, cube: this.cubeFor('c') }), sleep(700)]);
+    const [moves] = await Promise.all([this.engine.analyzeMoves(board, dice, this.opts('c', { plies: lv.plies })), sleep(700)]);
     if (gen !== this.gen) return;
     if (!moves.length) {
       this.log(`GNUbg: ${dice[0]}-${dice[1]} — no move`);
@@ -251,24 +374,57 @@ export class Play {
       kind = [, '', ' with a gammon', ' with a backgammon'][t];
       points = t * this.cube.value;
     }
+    const pts = `${points} point${points > 1 ? 's' : ''}`;
+    let msg = winner === 'h' ? `You win ${pts}${kind}!` : `GNUbg wins ${pts}${kind}.`;
     const s = loadStats();
-    s.play.games++;
-    s.play[winner] += points;
+    let next = 'Next game';
+    const m = this.match;
+    if (m) {
+      m[winner] += points;
+      if (m[winner] >= m.length) {
+        m.over = true;
+        s.matches = s.matches || { h: 0, c: 0 };
+        s.matches[winner]++;
+        msg += winner === 'h' ? ` You win the match ${m.h}–${m.c}!` : ` GNUbg wins the match ${m.c}–${m.h}.`;
+        next = 'New match';
+      } else {
+        const atPoint = m.h === m.length - 1 || m.c === m.length - 1;
+        m.crawfordGame = atPoint && !m.crawfordUsed;
+        if (m.crawfordGame) m.crawfordUsed = true;
+        msg += ` Score: you ${m.h}, GNUbg ${m.c} (to ${m.length}).`;
+      }
+    } else {
+      s.play.games++;
+      s.play[winner] += points;
+      next = 'New game';
+    }
     saveStats(s);
     this.drawScore();
-    const msg = winner === 'h' ? `You win ${points} point${points > 1 ? 's' : ''}${kind}!` : `GNUbg wins ${points} point${points > 1 ? 's' : ''}${kind}.`;
     this.log(msg);
     this.prompt(msg);
-    this.draw({ message: winner === 'h' ? 'You win!' : 'GNUbg wins' });
-    this.buttons([h('button', { class: 'primary', onclick: () => this.newGame() }, 'New game')]);
+    this.draw({ message: m && m.over ? (winner === 'h' ? 'You win the match!' : 'GNUbg wins the match') : (winner === 'h' ? 'You win!' : 'GNUbg wins') });
+    this.buttons([h('button', { class: 'primary', onclick: () => this.newGame() }, next)]);
   }
 
   drawScore() {
-    const s = loadStats().play;
     const el = $('#p-score');
     el.innerHTML = '';
-    el.append(h('span', {}, `You ${s.h}`), h('span', {}, `GNUbg ${s.c}`), h('span', { class: 'small' }, `${s.games} games`),
-      h('button', { class: 'link', onclick: () => { const t = loadStats(); t.play = { h: 0, c: 0, games: 0 }; saveStats(t); this.drawScore(); } }, 'reset'));
+    const m = this.match;
+    if (m && !m.over) {
+      el.append(h('span', {}, `Match to ${m.length}`), h('span', {}, `You ${m.h}`), h('span', {}, `GNUbg ${m.c}`));
+      if (m.crawfordGame) el.append(h('span', { class: 'small' }, 'Crawford game'));
+      return;
+    }
+    const s = loadStats();
+    const want = +$('#p-match').value;
+    if (want) {
+      const ms = s.matches || { h: 0, c: 0 };
+      el.append(h('span', {}, `Matches: you ${ms.h}`), h('span', {}, `GNUbg ${ms.c}`),
+        h('button', { class: 'link', onclick: () => { const t = loadStats(); t.matches = { h: 0, c: 0 }; saveStats(t); this.drawScore(); } }, 'reset'));
+    } else {
+      el.append(h('span', {}, `You ${s.play.h}`), h('span', {}, `GNUbg ${s.play.c}`), h('span', { class: 'small' }, `${s.play.games} games`),
+        h('button', { class: 'link', onclick: () => { const t = loadStats(); t.play = { h: 0, c: 0, games: 0 }; saveStats(t); this.drawScore(); } }, 'reset'));
+    }
   }
 
   draw(extra) {

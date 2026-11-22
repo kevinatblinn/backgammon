@@ -23,6 +23,7 @@ document.querySelector('.tabs').addEventListener('click', e => {
 trainer = new Trainer((board, dice) => { analyzer.load(board, dice); showTab('analyze'); });
 analyzer = new Analyzer((board, dice, cube) => { showTab('play'); play.newGame({ board, dice, cube }); });
 play = new Play();
+window.bgApp = { trainer, analyzer, play }; // handy for debugging in the console
 
 engineReady.then(() => {
   const s = $('#engine-status');

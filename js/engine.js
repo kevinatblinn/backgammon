@@ -1,33 +1,62 @@
 // engine.js — promise API over the GNUbg web worker.
 import { positionId, applyNotation, key } from './bg.js';
 
-const worker = new Worker('engine/engine-worker.js');
-let nextId = 1;
-const pending = new Map();
-let readyResolve;
-export const engineReady = new Promise(r => (readyResolve = r));
-
-worker.onmessage = e => {
-  const d = e.data;
-  if (d.ready) { readyResolve(); return; }
-  const p = pending.get(d.id);
-  if (!p) return;
-  pending.delete(d.id);
-  d.error ? p.reject(new Error(d.error)) : p.resolve(d.res);
-};
-
-export function run(cmds) {
-  const id = nextId++;
-  return new Promise((resolve, reject) => {
-    pending.set(id, { resolve, reject });    worker.postMessage({ id, cmds });
-  });
+// One engine = one Web Worker running GNUbg. `match` = match length (0 = money).
+export function createEngine(match = 0) {
+  let worker, nextId = 1, readyResolve;
+  const pending = new Map();
+  const ready = new Promise(r => (readyResolve = r));
+  const start = () => {
+    worker = new Worker('engine/engine-worker.js' + (match ? `?match=${match}` : ''));
+    worker.onmessage = e => {
+      const d = e.data;
+      if (d.ready) { readyResolve(); return; }
+      const p = pending.get(d.id);
+      if (!p) return;
+      pending.delete(d.id);
+      if (d.error) { p.reject(new Error(d.error)); restart(); } else p.resolve(d.res);
+    };
+    worker.onerror = () => restart();
+  };
+  // If the engine ever crashes, start a fresh one so the app keeps working.
+  const restart = () => {
+    worker.terminate();
+    for (const p of pending.values()) p.reject(new Error('engine restarted'));
+    pending.clear();
+    start();
+  };
+  start();
+  const run = cmds => ready.then(() => new Promise((resolve, reject) => {
+    const id = nextId++;
+    pending.set(id, { resolve, reject });
+    worker.postMessage({ id, cmds });
+  }));
+  return {
+    match, ready, run,
+    terminate: () => worker.terminate(),
+    analyzeMoves: (b, d, o = {}) => analyzeMovesWith(run, b, d, o),
+    analyzeCube: (b, o = {}) => analyzeCubeWith(run, b, o),
+  };
 }
+
+export const mainEngine = createEngine(0);
+const main = mainEngine;
+export const engineReady = main.ready;
+export const run = main.run;
 
 // cube: { value: 1|2|4..., owner: 'centre'|'me'|'opp' }
 function cubeCmds(cube = { value: 1, owner: 'centre' }) {
   const c = ['set cube centre', `set cube value ${cube.value || 1}`];
   if (cube.owner === 'me') c.push('set cube owner 1');
   if (cube.owner === 'opp') c.push('set cube owner 0');
+  return c;
+}
+
+// match: { length, me, opp, crawford } scores from the mover's view
+function matchCmds(m) {
+  if (!m || !m.length) return [];
+  const c = [`set score ${m.opp} ${m.me}`];
+  if (m.me === m.length - 1 || m.opp === m.length - 1) c.push(`set crawford ${m.crawford ? 'on' : 'off'}`);
   return c;
 }
 
@@ -49,9 +78,11 @@ function parseMoves(txt, board) {
 }
 
 // All legal moves ranked by GNUbg. board is from the mover's view.
-export async function analyzeMoves(board, dice, { plies = 2, cube } = {}) {
+export const analyzeMoves = (b, d, o) => analyzeMovesWith(run, b, d, o);
+async function analyzeMovesWith(run, board, dice, { plies = 2, cube, match } = {}) {
   const r = await run([
     `set evaluation chequerplay evaluation plies ${plies}`,
+    ...matchCmds(match),
     'set turn somebody',
     'set board ' + positionId(board),
     ...cubeCmds(cube),
@@ -62,9 +93,12 @@ export async function analyzeMoves(board, dice, { plies = 2, cube } = {}) {
 }
 
 // Cube analysis for the player on roll (before rolling).
-export async function analyzeCube(board, { plies = 2, cube } = {}) {
+export const analyzeCube = (b, o) => analyzeCubeWith(run, b, o);
+async function analyzeCubeWith(run, board, { plies = 2, cube, match } = {}) {
+  if (match && match.crawford) return null; // no doubling (and asking crashes the engine)
   const r = await run([
     `set evaluation cubedecision evaluation plies ${plies}`,
+    ...matchCmds(match),
     'set turn somebody',
     'set board ' + positionId(board),
     ...cubeCmds(cube),
@@ -83,6 +117,7 @@ export async function analyzeCube(board, { plies = 2, cube } = {}) {
     proper,
     probs: probs ? probs.slice(1).map(Number) : null,
   };
+  if (res.nd == null) return null;
   res.shouldDouble = /^(Re)?[Dd]ouble/.test(proper);
   res.shouldTake = res.dt != null && res.dp != null ? res.dt <= res.dp : /take|beaver/i.test(proper);
   return res;
