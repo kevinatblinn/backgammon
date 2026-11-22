@@ -34,10 +34,12 @@ async function makePosition(phase) {
     const b = await selfPlay(5 + rand(22));
     return b && !BG.isRace(b) ? { board: b, ph } : null;
   }
-  // endgame: play until no contact, then a few more plies
-  let extra = rand(8), raced = false;
-  const b = await selfPlay(120, (bb) => { if (BG.isRace(bb)) { raced = true; return extra-- <= 0; } return false; });
-  return b && raced && !BG.gameOver(b) ? { board: b, ph } : null;
+  // endgame: late positions that still have contact (bear-ins, holding games,
+  // bearing off against an anchor). Pure races are never used.
+  let extra = rand(6);
+  const b = await selfPlay(120, bb => BG.isRace(bb) ||
+    ((BG.pips(bb.me) < 110 || BG.pips(bb.opp) < 110) && extra-- <= 0));
+  return b && !BG.isRace(b) && !BG.gameOver(b) ? { board: b, ph } : null;
 }
 
 const GAP = { beginner: 0.08, classic: 0.02, master: 0 };
