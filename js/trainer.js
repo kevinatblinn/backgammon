@@ -3,7 +3,7 @@ import * as BG from './bg.js';
 import { analyzeMoves, analyzeCube } from './engine.js';
 import { BoardView } from './board.js';
 import { MoveInput } from './input.js';
-import { $, h, classify, movesTable, cubeTable, fmtEq, recordDecision, loadStats } from './ui.js';
+import { $, h, classify, movesTable, cubeTable, fmtEq, recordDecision, loadStats, prefs } from './ui.js';
 
 const rand = n => Math.floor(Math.random() * n);
 const rollDice = () => [1 + rand(6), 1 + rand(6)];
@@ -109,6 +109,7 @@ export class Trainer {
     this.state = { scenario: 'checker', board, dice, analysis, ph };
     this.attempts = 0; this.hintUsed = false; this.hint = null; this.firstLoss = 0;
     this.input = new MoveInput(board, dice);
+    this.input.quick = prefs().quick;
     this.input.autoSelect();
     this.setPrompt(`You rolled ${dice[0]}-${dice[1]}. Make your move.`);
     this.checkerButtons();
@@ -139,7 +140,7 @@ export class Trainer {
 
   onBoardClick(t) {
     if (!this.state || this.done || this.state.scenario !== 'checker') return;
-    if (t.kind === 'dice') { this.hint = null; this.input.undo(); this.draw(); return; }
+    if (t.kind === 'dice') { this.input.swapOrder(); this.draw(); return; }
     if (this.input.click(t)) { this.hint = null; this.draw(); }
   }
 
@@ -152,7 +153,7 @@ export class Trainer {
         this.view.render({ board: this.preview, dice: st.dice, usedDice: [], showPips, cube: { value: 1, owner: 'centre' } });
       } else {
         const v = this.input.viewState();
-        this.view.render({ ...v, dice: st.dice, showPips, cube: { value: 1, owner: 'centre' }, hint: this.done ? null : this.hint });
+        this.view.render({ ...v, showPips, cube: { value: 1, owner: 'centre' }, hint: this.done ? null : this.hint });
         const b = $('#t-buttons .primary');
         if (b && !this.done) b.disabled = !this.input.complete;
       }
@@ -205,6 +206,7 @@ export class Trainer {
     this.done = false;
     this.preview = null;
     this.input.reset();
+    this.input.quick = prefs().quick;
     this.input.autoSelect();
     $('#t-result').innerHTML = '';
     const d = this.state.dice;

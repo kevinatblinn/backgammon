@@ -95,3 +95,16 @@ export function recordDecision(rec) {
   saveStats(s);
   return s;
 }
+
+// ---------- device prefs ----------
+const PKEY = 'bgtrainer.prefs';
+export function prefs() {
+  let p = {};
+  try { p = JSON.parse(localStorage.getItem(PKEY)) || {}; } catch {}
+  if (p.quick === undefined) p.quick = matchMedia('(pointer: coarse)').matches;
+  return p;
+}
+export function setPref(k, v) {
+  const p = prefs(); p[k] = v;
+  try { localStorage.setItem(PKEY, JSON.stringify(p)); } catch {}
+}

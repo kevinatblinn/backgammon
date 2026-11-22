@@ -3,7 +3,7 @@ import * as BG from './bg.js';
 import { analyzeMoves, analyzeCube } from './engine.js';
 import { BoardView } from './board.js';
 import { MoveInput } from './input.js';
-import { $, h, classify, movesTable, loadStats, saveStats } from './ui.js';
+import { $, h, classify, movesTable, loadStats, saveStats, prefs } from './ui.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const die = () => {
@@ -92,6 +92,7 @@ export class Play {
     $('#p-hint').innerHTML = '';
     const board = this.boardFor('h');
     this.input = new MoveInput(board, dice);
+    this.input.quick = prefs().quick;
     this.analysisP = $('#p-grade').checked && !this.input.noMove ? analyzeMoves(board, dice, { plies: 2, cube: this.cubeFor('h') }) : null;
     if (this.input.noMove) {
       this.draw({ dice, diceOwner: 'me' });
@@ -115,7 +116,7 @@ export class Play {
   click(t) {
     if (!this.input) return;
     this.preview = null; this.hint = null;
-    if (t.kind === 'dice') { this.input.undo(); this.redraw(); return; }
+    if (t.kind === 'dice') { this.input.swapOrder(); this.redraw(); return; }
     if (this.input.click(t)) this.redraw();
   }
 
@@ -123,7 +124,7 @@ export class Play {
     if (!this.input) return;
     if (this.preview) { this.draw({ board: this.preview, dice: this.dice, diceOwner: 'me' }); return; }
     const v = this.input.viewState();
-    this.draw({ ...v, dice: this.dice, diceOwner: 'me', hint: this.hint });
+    this.draw({ ...v, diceOwner: 'me', hint: this.hint });
     const d = $('#p-done'); if (d) d.disabled = !this.input.complete;
   }
 

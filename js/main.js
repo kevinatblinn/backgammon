@@ -3,7 +3,7 @@ import { engineReady } from './engine.js';
 import { Trainer } from './trainer.js';
 import { Analyzer } from './analyze.js';
 import { Play } from './play.js';
-import { $, h, loadStats, resetStats, classify } from './ui.js';
+import { $, h, loadStats, resetStats, classify, prefs, setPref } from './ui.js';
 
 let trainer, analyzer, play;
 let trainerStarted = false;
@@ -26,9 +26,25 @@ play = new Play();
 
 engineReady.then(() => {
   const s = $('#engine-status');
-  s.textContent = 'GNUbg engine ready';
+  s.querySelector('.es-text').textContent = 'GNUbg engine ready';
+  s.title = 'GNUbg engine ready';
   s.classList.add('ready');
 });
+
+// one-tap moves preference (shared by Train and Play)
+document.querySelectorAll('.quick-pref').forEach(cb => {
+  cb.checked = prefs().quick;
+  cb.addEventListener('change', () => {
+    setPref('quick', cb.checked);
+    document.querySelectorAll('.quick-pref').forEach(o => (o.checked = cb.checked));
+    for (const m of [trainer, play]) if (m.input) { m.input.quick = cb.checked; m.input.selected = null; }
+  });
+});
+
+// offline / installable app
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
 
 // Train settings changes → new position
 ['#t-type', '#t-phase', '#t-diff'].forEach(sel => $(sel).addEventListener('change', () => trainer.next()));

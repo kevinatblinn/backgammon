@@ -39,6 +39,8 @@ header.top {
 .tabs button.active { background: var(--ink); color: #fff; }
 .engine-status { margin-left: auto; font-size: 13px; color: var(--muted); }
 .engine-status.ready { color: var(--good); }
+.dot-status { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #c9a227; margin-right: 6px; vertical-align: 1px; }
+.engine-status.ready .dot-status { background: var(--good); }
 
 main { max-width: 1280px; margin: 0 auto; padding: 16px; }
 .tab { display: none; }
@@ -51,7 +53,7 @@ main { max-width: 1280px; margin: 0 auto; padding: 16px; }
 .panel { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
 
 /* ---------- board ---------- */
-.bg-board { width: 100%; height: auto; display: block; user-select: none; -webkit-user-select: none; }
+.bg-board { width: 100%; height: auto; display: block; user-select: none; -webkit-user-select: none; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 .bg-board .frame { fill: var(--frame); }
 .bg-board .felt { fill: var(--felt); }
 .bg-board .bar { fill: #4a2f1c; }
@@ -165,3 +167,44 @@ table.moves tr.yours td:first-child { font-weight: 700; }
 
 footer { max-width: 1280px; margin: 10px auto 30px; padding: 0 16px; font-size: 12px; color: var(--muted); }
 footer a { color: var(--muted); }
+
+/* ---------- phones ---------- */
+@media (max-width: 900px) {
+  header.top { padding: 6px 10px; padding-top: calc(6px + env(safe-area-inset-top)); gap: 8px; flex-wrap: nowrap; }
+  .brand { font-size: 16px; }
+  .brand span { display: none; }
+  .tabs button { padding: 6px 10px; font-size: 14px; }
+  .es-text { display: none; }
+  main { padding: 6px; }
+  .tab.active { gap: 8px; }
+  .panel { padding: 10px; border-radius: 10px; display: flex; flex-direction: column; }
+  .panel > .settings { order: 10; margin: 12px 0 0; }
+  .panel > .session { order: 11; }
+  footer { padding-bottom: 8px; }
+}
+@media (max-width: 430px) { .brand { display: none; } .tabs { flex: 1; justify-content: space-between; } }
+
+/* portrait: prompt + buttons pinned to the bottom, within thumb reach */
+@media (max-width: 900px) and (orientation: portrait) {
+  .actionbar {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
+    background: var(--card); border-top: 1px solid var(--line); box-shadow: 0 -4px 14px #0002;
+    padding: 8px 10px calc(10px + env(safe-area-inset-bottom));
+  }
+  .actionbar .prompt { font-size: 15px; margin: 0 0 6px; min-height: 0; }
+  .actionbar .buttons { margin: 0; flex-wrap: nowrap; }
+  .actionbar .buttons button { flex: 1; padding: 13px 4px; }
+  body { padding-bottom: 130px; }
+  #tab-analyze .panel, #tab-stats { margin-bottom: 0; }
+}
+
+/* landscape phones: board fills the height, controls beside it */
+@media (max-height: 520px) and (orientation: landscape) {
+  header.top { position: static; padding-top: 4px; padding-bottom: 4px; }
+  main { padding: 4px 8px; }
+  .tab.active { grid-template-columns: auto minmax(0, 1fr); gap: 8px; }
+  .board-wrap { position: static; width: calc((100vh - 56px) * 760 / 560); max-width: 62vw; }
+  .panel { max-height: calc(100vh - 56px); overflow: auto; }
+  .prompt { font-size: 15px; margin: 0 0 6px; }
+  footer { display: none; }
+}

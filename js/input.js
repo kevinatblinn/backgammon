@@ -12,7 +12,11 @@ export class MoveInput {
     this.steps = [];
     this.board = board;
     this.selected = null;
+    this.quick = false;            // one-tap mode: tapping a checker moves it
+    this.order = dice.slice();     // preferred die order for one-tap moves
   }
+
+  swapOrder() { this.order = [this.order[1], this.order[0]]; }
 
   get noMove() { return this.maxLen === 0; }
   get complete() { return this.steps.length === this.maxLen; }
@@ -69,19 +73,38 @@ export class MoveInput {
         this.autoSelect();
         return true;
       }
-      if (idx === this.selected) { this.selected = null; return true; }
+      if (idx === this.selected && !this.quick) { this.selected = null; return true; }
     }
     if (srcs.has(idx)) {
+      if (this.quick) {
+        if (this.hinted && this.hinted.from === idx) return this.applyOne(this.hinted);
+        return this.quickMove(idx);
+      }
       this.selected = idx;
-      // single destination with one die only? move straight away for speed
       return true;
     }
     return false;
   }
 
+  // Move one checker from src by the preferred die (falls back to the other).
+  quickMove(src) {
+    const n = this.steps.length;
+    const opts = this.compatible().map(s => s.steps[n]).filter(st => st && st.from === src);
+    if (!opts.length) return false;
+    return this.applyOne(opts.find(o => o.die === this.order[0]) || opts.find(o => o.die === this.order[1]) || opts[0]);
+  }
+
+  applyOne(st) {
+    this.steps.push(st);
+    this.board = applyStep(this.board, st);
+    this.selected = null;
+    this.hinted = null;
+    return true;
+  }
+
   // If the only legal source is the bar (or only one source), preselect it.
   autoSelect() {
-    if (this.complete) return;
+    if (this.complete || this.quick) return;
     const srcs = this.sources();
     if (srcs.size === 1) this.selected = [...srcs][0];
   }
@@ -92,6 +115,7 @@ export class MoveInput {
     this.board = this.start;
     for (const st of this.steps) this.board = applyStep(this.board, st);
     this.selected = null;
+    this.hinted = null;
     return true;
   }
 
@@ -105,11 +129,11 @@ export class MoveInput {
     };
     let st = find();
     if (!st && this.steps.length && !(this.complete && this.resultKey === targetKey)) { this.reset(); st = find(); }
-    if (st) this.selected = st.from;
+    if (st) { this.selected = st.from; this.hinted = st; }
     return st;
   }
 
-  reset() { this.steps = []; this.board = this.start; this.selected = null; }
+  reset() { this.steps = []; this.board = this.start; this.selected = null; this.hinted = null; }
 
   viewState() {
     return {
@@ -118,6 +142,7 @@ export class MoveInput {
       dests: this.selected !== null ? new Set(this.destsFor(this.selected).keys()) : new Set(),
       selected: this.selected,
       usedDice: this.usedDice,
+      dice: this.order,
     };
   }
 }

@@ -2,7 +2,14 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#5b3a22">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Backgammon">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Backgammon Trainer</title>
 <meta name="description" content="Backgammon trainer, position analyzer and practice opponent powered by GNU Backgammon, running entirely in your browser.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='18' fill='%23b4532a'/><circle cx='34' cy='34' r='10' fill='%23fff'/><circle cx='66' cy='66' r='10' fill='%23fff'/><circle cx='66' cy='34' r='10' fill='%23fff'/><circle cx='34' cy='66' r='10' fill='%23fff'/></svg>">
@@ -17,7 +24,7 @@
     <button data-tab="play">Play</button>
     <button data-tab="stats">Stats</button>
   </nav>
-  <div id="engine-status" class="engine-status">Loading engine…</div>
+  <div id="engine-status" class="engine-status" title="Loading engine…"><span class="dot-status"></span><span class="es-text">Loading engine…</span></div>
 </header>
 
 <main>
@@ -53,10 +60,13 @@
             <option value="3">Strong (3-ply, slower)</option>
           </select></label>
         <label class="check"><input type="checkbox" id="t-pips" checked> Show pip counts</label>
+        <label class="check"><input type="checkbox" class="quick-pref"> One-tap moves (tap a checker to move it; tap the dice to swap which die goes first)</label>
       </details>
 
-      <div class="prompt" id="t-prompt">Getting a position ready…</div>
-      <div class="buttons" id="t-buttons"></div>
+      <div class="actionbar">
+        <div class="prompt" id="t-prompt">Getting a position ready…</div>
+        <div class="buttons" id="t-buttons"></div>
+      </div>
       <div id="t-result"></div>
       <div class="session" id="t-session"></div>
     </aside>
@@ -123,10 +133,13 @@
         <label class="check"><input type="checkbox" id="p-cube" checked> Use the doubling cube</label>
         <label class="check"><input type="checkbox" id="p-grade" checked> Grade my moves</label>
         <label class="check"><input type="checkbox" id="p-autoroll" checked> Roll automatically when I can't double</label>
+        <label class="check"><input type="checkbox" class="quick-pref"> One-tap moves (tap a checker to move it; tap the dice to swap which die goes first)</label>
       </details>
       <div class="score" id="p-score"></div>
-      <div class="prompt" id="p-prompt"></div>
-      <div class="buttons" id="p-buttons"></div>
+      <div class="actionbar">
+        <div class="prompt" id="p-prompt"></div>
+        <div class="buttons" id="p-buttons"></div>
+      </div>
       <div id="p-hint"></div>
       <ol class="log" id="p-log"></ol>
     </aside>
