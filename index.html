@@ -31,6 +31,7 @@
   <!-- TRAIN -->
   <section id="tab-train" class="tab active">
     <div class="board-wrap" id="train-board"></div>
+    <div class="splitter" title="Drag to resize the board (double-tap to reset)"><span></span></div>
     <aside class="panel">
       <details class="settings" id="train-settings">
         <summary>Training settings</summary>
@@ -75,6 +76,7 @@
   <!-- ANALYZE -->
   <section id="tab-analyze" class="tab">
     <div class="board-wrap" id="analyze-board"></div>
+    <div class="splitter" title="Drag to resize the board (double-tap to reset)"><span></span></div>
     <aside class="panel">
       <p class="hint-text">Click points to place checkers. Right-click (or choose Erase) to remove one. You are white, moving toward the bottom-right, and on roll.</p>
       <div class="seg" id="a-tool">
@@ -120,6 +122,7 @@
   <!-- PLAY -->
   <section id="tab-play" class="tab">
     <div class="board-wrap" id="play-board"></div>
+    <div class="splitter" title="Drag to resize the board (double-tap to reset)"><span></span></div>
     <aside class="panel">
       <details class="settings">
         <summary>Game settings</summary>
@@ -146,7 +149,7 @@
       </details>
       <div class="score" id="p-score"></div>
       <div class="actionbar">
-        <div class="prompt" id="p-prompt"></div>
+        <div class="prompt-row"><div class="prompt" id="p-prompt"></div><button class="link resign" id="p-resign" hidden>Resign</button></div>
         <div class="buttons" id="p-buttons"></div>
       </div>
       <div id="p-hint"></div>

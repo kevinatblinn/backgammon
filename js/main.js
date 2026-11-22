@@ -122,3 +122,40 @@ function renderStats() {
 
 const start = (location.hash || '#train').slice(1);
 showTab(['train', 'analyze', 'play', 'stats'].includes(start) ? start : 'train');
+
+// ---------- draggable divider between board and side panel ----------
+const SPLIT_KEY = 'bgtrainer.boardWidth';
+function setBoardWidth(px) {
+  const st = document.documentElement.style;
+  if (!px) { st.removeProperty('--board-col'); st.removeProperty('--board-px'); st.removeProperty('--board-max'); return; }
+  st.setProperty('--board-col', px + 'px');
+  st.setProperty('--board-px', px + 'px');
+  st.setProperty('--board-max', 'none');
+}
+try { setBoardWidth(+localStorage.getItem(SPLIT_KEY) || 0); } catch {}
+document.querySelectorAll('.splitter').forEach(sp => {
+  let lastTap = 0;
+  sp.addEventListener('pointerdown', e => {
+    const now = Date.now();
+    if (now - lastTap < 350) { setBoardWidth(0); try { localStorage.removeItem(SPLIT_KEY); } catch {} return; }
+    lastTap = now;
+    const wrap = sp.previousElementSibling;
+    const left = wrap.getBoundingClientRect().left;
+    sp.setPointerCapture(e.pointerId);
+    sp.classList.add('dragging'); document.body.classList.add('resizing');
+    const move = ev => {
+      const max = window.innerWidth - left - 240;
+      const px = Math.round(Math.max(280, Math.min(max, ev.clientX - left - 7)));
+      setBoardWidth(px);
+    };
+    const up = ev => {
+      sp.releasePointerCapture(e.pointerId);
+      sp.classList.remove('dragging'); document.body.classList.remove('resizing');
+      sp.removeEventListener('pointermove', move); sp.removeEventListener('pointerup', up);
+      const v = getComputedStyle(document.documentElement).getPropertyValue('--board-px');
+      try { if (v) localStorage.setItem(SPLIT_KEY, parseInt(v, 10)); } catch {}
+    };
+    sp.addEventListener('pointermove', move);
+    sp.addEventListener('pointerup', up);
+  });
+});

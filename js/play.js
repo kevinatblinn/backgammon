@@ -3,6 +3,7 @@ import * as BG from './bg.js';
 import { createEngine, mainEngine } from './engine.js';
 import { BoardView } from './board.js';
 import { MoveInput } from './input.js';
+import { Replay, stepsFor } from './replay.js';
 import { $, h, classify, movesTable, loadStats, saveStats, prefs, summaryCard, gnubgRating } from './ui.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -29,13 +30,16 @@ function autoEligible(b) {
 export class Play {
   constructor() {
     this.view = new BoardView($('#play-board'), { onClick: t => this.click(t) });
+    this.replay = new Replay(this.view, () => ({ cube: this.cubeView() }));
     this.gen = 0;
+    this.turn = null;
     this.match = null;           // { length, h, c, crawfordGame, crawfordUsed, over }
     this.engine = mainEngine;
     this.cube = { value: 1, owner: 'centre' };
     this.drawScore();
     this.idle();
     $('#p-match').addEventListener('change', () => this.drawScore());
+    $('#p-resign').addEventListener('click', () => this.resignMenu());
   }
 
   level() { return LEVELS[$('#p-level').value]; }
@@ -124,8 +128,11 @@ export class Play {
   }
 
   // ---------- human ----------
+  setTurn(t) { this.turn = t; $('#p-resign').hidden = t !== 'h'; }
+
   humanPreRoll(gen) {
     if (gen !== this.gen) return;
+    this.setTurn('h');
     this.input = null; this.preview = null; this.hint = null;
     const canDouble = this.mayDouble('h');
     if (!canDouble && $('#p-autoroll').checked) return this.humanMove([die(), die()], gen);
@@ -166,6 +173,7 @@ export class Play {
 
   async humanMove(dice, gen) {
     if (gen !== this.gen) return;
+    this.setTurn('h');
     this.dice = dice;
     this.preview = null; this.hint = null;
     const board = this.boardFor('h');
@@ -195,6 +203,7 @@ export class Play {
 
   // Let GNUbg play the human's move (races and bear-offs).
   async autoMove(gen) {
+    this.setTurn('c');
     const board = this.boardFor('h'), dice = this.dice;
     this.input = null;
     this.buttons([]);
@@ -205,7 +214,8 @@ export class Play {
     const after = BG.applyNotation(board, moves[0].move);
     this.h = after.me; this.c = after.opp;
     this.lastMove = [];
-    this.log(`You (auto): ${dice[0]}-${dice[1]} ${moves[0].move}`, 'me');
+    const ali = this.log(`You (auto): ${dice[0]}-${dice[1]} ${moves[0].move}`, 'me');
+    this.makeReplayable(ali, { board, dice, steps: stepsFor(board, dice, moves[0].move), bestP: Promise.resolve(moves), text: () => moves[0].move });
     this.draw({ dice, diceOwner: 'me', usedDice: dice[0] === dice[1] ? [1, 1, 1, 1] : dice });
     if (BG.offCount(this.h) === 15) return this.endGame('h');
     await sleep(500);
@@ -213,6 +223,7 @@ export class Play {
   }
 
   click(t) {
+    if (this.stopReplay()) { this.restoreView(); return; }
     if (!this.input) return;
     this.preview = null; this.hint = null;
     if (t.kind === 'dice') { this.input.swapOrder(); this.redraw(); return; }
@@ -250,6 +261,8 @@ export class Play {
     this.lastMove = [];
     $('#p-hint').innerHTML = '';
     const li = this.log(`You: ${dice[0]}-${dice[1]} ${BG.formatMove(inp.steps)}`, 'me');
+    const rd = { board: inp.start, dice, steps: inp.steps, bestP: this.analysisP, text: () => rd.graded || BG.formatMove(inp.steps) };
+    this.makeReplayable(li, rd);
     if (this.analysisP) {
       const yourKey = inp.resultKey;
       this.track(this.analysisP.then(moves => {
@@ -257,6 +270,7 @@ export class Play {
         if (!y) return;
         const loss = Math.max(0, moves[0].eq - y.eq), c = classify(loss);
         if (moves.length > 1) this.note('checker', loss); // forced moves don't count
+        rd.graded = y.move;
         li.textContent = `You: ${dice[0]}-${dice[1]} ${y.move}` + (loss > 0.0005 ? ` — ${c.label} (−${loss.toFixed(3)}; best ${moves[0].move})` : ' ✓');
       }));
     }
@@ -294,6 +308,45 @@ export class Play {
     this.humanMove([die(), die()], gen);
   }
 
+  // ---------- resign ----------
+  resignMenu() {
+    if (this.turn !== 'h') return;
+    this.stopReplay();
+    const gen = this.gen;
+    const saved = [...$('#p-buttons').children], savedPrompt = this.savedPrompt;
+    const back = () => { if (gen !== this.gen) return; this.prompt(savedPrompt); this.buttons(saved); $('#p-resign').hidden = false; };
+    const v = this.cube.value;
+    $('#p-resign').hidden = true;
+    this.prompt('Resign how much?');
+    const opt = (n, label) => h('button', { onclick: () => this.resign(n, gen, back) }, `${label} (${n * v})`);
+    this.buttons([opt(1, 'Single'), opt(2, 'Gammon'), opt(3, 'Backgammon'), h('button', { onclick: back }, 'Cancel')]);
+  }
+
+  async resign(n, gen, back) {
+    this.buttons([]);
+    this.prompt('GNUbg is considering your resignation…');
+    // GNUbg accepts if the points offered are at least what it expects to win.
+    // (Evaluated with the money-play engine: safe in any match state.)
+    let accept = true, why = '';
+    try {
+      const c = await mainEngine.analyzeCube(this.boardFor('h'), { plies: 1, cube: { value: 1, owner: 'centre' } });
+      if (c && c.probs) {
+        const [w, wg, wbg, l, lg, lbg] = c.probs;
+        const expect = (l - w) + (lg - wg) + (lbg - wbg); // GNUbg's expected points per cube value
+        accept = n >= expect - 1e-6;
+        if (!accept) why = n === 1 ? ' — it expects to win a gammon' : ' — it expects to win a backgammon';
+      }
+    } catch {}
+    if (gen !== this.gen) return;
+    if (!accept) {
+      this.log(`You offered to resign ${['', 'a single game', 'a gammon', 'a backgammon'][n]}. GNUbg declines${why}.`, 'me');
+      return back();
+    }
+    const kinds = ['', '', ' (gammon)', ' (backgammon)'];
+    this.log(`You resign${kinds[n]}. GNUbg accepts.`, 'me');
+    this.endGame('c', n * this.cube.value, ' by resignation');
+  }
+
   // Show a small verdict box for a cube decision.
   cubeVerdict(cls, text, loss) {
     const el = $('#p-hint');
@@ -304,6 +357,7 @@ export class Play {
   // ---------- computer ----------
   async compTurn(gen) {
     if (gen !== this.gen) return;
+    this.setTurn('c');
     this.draw({});
     if (this.mayDouble('c')) {
       this.prompt('GNUbg is thinking…');
@@ -380,8 +434,9 @@ export class Play {
   }
 
   // ---------- end ----------
-  endGame(winner, points) {
+  endGame(winner, points, how = '') {
     this.gen++;
+    this.setTurn(null);
     this.input = null;
     const w = winner === 'h' ? this.h : this.c, l = winner === 'h' ? this.c : this.h;
     let kind = '';
@@ -391,7 +446,7 @@ export class Play {
       points = t * this.cube.value;
     }
     const pts = `${points} point${points > 1 ? 's' : ''}`;
-    let msg = winner === 'h' ? `You win ${pts}${kind}!` : `GNUbg wins ${pts}${kind}.`;
+    let msg = winner === 'h' ? `You win ${pts}${kind}!` : `GNUbg wins ${pts}${kind}${how}.`;
     const s = loadStats();
     let next = 'Next game';
     const m = this.match;
@@ -471,16 +526,58 @@ export class Play {
     }
   }
 
-  draw(extra) {
-    this.view.render({
-      board: { me: this.h, opp: this.c },
-      cube: this.cubeOn() ? { value: this.cube.value, owner: this.cube.owner === 'h' ? 'me' : this.cube.owner === 'c' ? 'opp' : 'centre' } : null,
-      lastMove: this.lastMove,
-      ...extra,
-    });
+  cubeView() {
+    return this.cubeOn() ? { value: this.cube.value, owner: this.cube.owner === 'h' ? 'me' : this.cube.owner === 'c' ? 'opp' : 'centre' } : null;
   }
 
-  prompt(t) { $('#p-prompt').textContent = t; }
+  draw(extra) {
+    this.stopReplay();
+    this.lastExtra = extra;
+    this.view.render({ board: { me: this.h, opp: this.c }, cube: this.cubeView(), lastMove: this.lastMove, ...extra });
+  }
+
+  // ---------- replay from the log ----------
+  makeReplayable(li, data) {
+    li.classList.add('replayable');
+    li.title = 'Tap to replay your move and GNUbg\'s best move';
+    li.addEventListener('click', () => this.startReplay(li, data));
+  }
+
+  async startReplay(li, data) {
+    this.stopReplay();
+    li.classList.add('replaying');
+    this.replayLi = li;
+    let best = null;
+    try {
+      const moves = data.bestP ? await data.bestP : await this.engine.analyzeMoves(data.board, data.dice, this.opts('h', { plies: 2 }));
+      if (moves && moves.length) best = { steps: stepsFor(data.board, data.dice, moves[0].move), text: moves[0].move };
+    } catch {}
+    if (this.replayLi !== li) return;
+    const yourText = data.text();
+    this.prompt('Replaying — tap the board to go back to the game.');
+    this.replay.start({ board: data.board, dice: data.dice, yours: { steps: data.steps, text: yourText }, best });
+  }
+
+  stopReplay() {
+    if (this.replayLi) {
+      this.replayLi.classList.remove('replaying');
+      this.replayLi = null;
+      this.replay.stop();
+      if (this.savedPrompt != null) { $('#p-prompt').textContent = this.savedPrompt; }
+      return true;
+    }
+    return false;
+  }
+
+  restoreView() {
+    if (this.input) this.redraw();
+    else this.view.render({ board: { me: this.h, opp: this.c }, cube: this.cubeView(), lastMove: this.lastMove, ...(this.lastExtra || {}) });
+  }
+
+  prompt(t) {
+    if (!t.startsWith('Replaying')) this.savedPrompt = t;
+    $('#p-prompt').textContent = t;
+  }
   buttons(b) { const el = $('#p-buttons'); el.innerHTML = ''; el.append(...b); }
   log(t, cls) {
     const li = h('li', { class: cls || '' }, t);
