@@ -3,7 +3,7 @@ import * as BG from './bg.js';
 import { createEngine, mainEngine } from './engine.js';
 import { BoardView } from './board.js';
 import { MoveInput } from './input.js';
-import { $, h, classify, movesTable, loadStats, saveStats, prefs } from './ui.js';
+import { $, h, classify, movesTable, loadStats, saveStats, prefs, summaryCard, gnubgRating } from './ui.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const die = () => {
@@ -87,6 +87,9 @@ export class Play {
       $('#p-log').innerHTML = '';
       if (want) this.log(`New ${want}-point match.`);
     }
+    if (!continuing) this.matchDecisions = [];
+    this.gameDecisions = [];
+    this.pendingGrades = [];
     this.drawScore();
     const gen = ++this.gen;
     this.input = null; this.preview = null; this.lastMove = []; this.hint = null;
@@ -136,19 +139,29 @@ export class Play {
     ].filter(Boolean));
   }
 
+  // Record a graded decision for the game/match summary.
+  note(type, loss) {
+    const d = { type, loss };
+    this.gameDecisions.push(d);
+    this.matchDecisions.push(d);
+  }
+  track(p) { this.pendingGrades.push(p.catch(() => {})); return p; }
+
   gradeNoDouble() {
     const p = this.cubeCheck;
     this.cubeCheck = null;
     if (!p) return;
-    p.then(c => {
+    this.track(p.then(c => {
       if (!c) return;
       const dEq = Math.min(c.dt, c.dp), loss = Math.max(0, dEq - c.nd);
+      // like GNUbg, only count no-double decisions that were close (or wrong)
+      if (loss > 0.0005 || dEq - c.nd > -0.2) this.note('cube', loss);
       if (loss > 0.0005) {
         const cls = classify(loss);
         this.log(`You didn't double — ${cls.label} (−${loss.toFixed(3)}). GNUbg: ${c.proper}.`, 'me cube-' + cls.id);
         this.cubeVerdict(cls, `You should have doubled. GNUbg: ${c.proper}.`, loss);
       }
-    }).catch(() => {});
+    }));
   }
 
   async humanMove(dice, gen) {
@@ -239,12 +252,13 @@ export class Play {
     const li = this.log(`You: ${dice[0]}-${dice[1]} ${BG.formatMove(inp.steps)}`, 'me');
     if (this.analysisP) {
       const yourKey = inp.resultKey;
-      this.analysisP.then(moves => {
+      this.track(this.analysisP.then(moves => {
         const y = moves.find(m => m.key === yourKey);
         if (!y) return;
-        const loss = moves[0].eq - y.eq, c = classify(loss);
+        const loss = Math.max(0, moves[0].eq - y.eq), c = classify(loss);
+        if (moves.length > 1) this.note('checker', loss); // forced moves don't count
         li.textContent = `You: ${dice[0]}-${dice[1]} ${y.move}` + (loss > 0.0005 ? ` — ${c.label} (−${loss.toFixed(3)}; best ${moves[0].move})` : ' ✓');
-      }).catch(() => {});
+      }));
     }
     if (BG.offCount(this.h) === 15) return this.endGame('h');
     this.compTurn(gen);
@@ -264,6 +278,7 @@ export class Play {
     if (g) {
       const dEq = Math.min(g.dt, g.dp), opt = Math.max(g.nd, dEq), loss = Math.max(0, opt - dEq);
       const cls = classify(loss);
+      this.note('cube', loss);
       this.cubeVerdict(cls, loss > 0.0005 ? `Doubling was a mistake. GNUbg: ${g.proper}.` : `Good double. GNUbg: ${g.proper}.`, loss);
       this.log(`Your double — ${loss > 0.0005 ? `${cls.label} (−${loss.toFixed(3)})` : 'correct ✓'}. GNUbg: ${g.proper}.`, 'me');
     }
@@ -309,6 +324,7 @@ export class Play {
       const best = Math.min(g.dt, g.dp), loss = Math.max(0, (took ? g.dt : g.dp) - best);
       const right = g.dt <= g.dp ? 'take' : 'pass';
       const cls = classify(loss);
+      this.note('cube', loss);
       this.cubeVerdict(cls, loss > 0.0005
         ? `You should ${right}. You lost ${loss.toFixed(3)}. GNUbg: ${g.proper}.`
         : `${right[0].toUpperCase() + right.slice(1)} is right. GNUbg: ${g.proper}.`, loss);
@@ -404,6 +420,34 @@ export class Play {
     this.prompt(msg);
     this.draw({ message: m && m.over ? (winner === 'h' ? 'You win the match!' : 'GNUbg wins the match') : (winner === 'h' ? 'You win!' : 'GNUbg wins') });
     this.buttons([h('button', { class: 'primary', onclick: () => this.newGame() }, next)]);
+    this.showSummary(m && m.over);
+  }
+
+  async showSummary(matchOver) {
+    const box = $('#p-hint');
+    const keep = [...box.children]; // e.g. the last cube verdict
+    box.innerHTML = '<p class="small">Adding up your game…</p>';
+    await Promise.all(this.pendingGrades || []);
+    box.innerHTML = '';
+    box.append(...keep);
+    if (!this.grading() && !this.gameDecisions.length) {
+      box.append(summaryCard('Game summary', []));
+      return;
+    }
+    const oneGameMatch = matchOver && this.matchDecisions.length === this.gameDecisions.length;
+    box.append(summaryCard(oneGameMatch ? `Match summary (${this.match.length}-point match)` : 'Game summary', this.gameDecisions));
+    if (matchOver && !oneGameMatch) box.append(summaryCard(`Match summary (${this.match.length}-point match)`, this.matchDecisions));
+    // keep a short history for the Stats page
+    const list = matchOver ? this.matchDecisions : this.gameDecisions;
+    if (list.length) {
+      const s = loadStats();
+      const loss = list.reduce((a, d) => a + d.loss, 0);
+      s.playHistory = s.playHistory || [];
+      s.playHistory.unshift({ t: Date.now(), kind: matchOver ? `${this.match.length}-pt match` : (this.match ? 'match game' : 'money game'),
+        n: list.length, loss: +loss.toFixed(4), rating: gnubgRating(loss / list.length) });
+      if (s.playHistory.length > 100) s.playHistory.length = 100;
+      saveStats(s);
+    }
   }
 
   drawScore() {

@@ -89,6 +89,19 @@ function renderStats() {
   } else trend.append(h('p', { class: 'small' }, 'Play a few more positions to see a trend.'));
   root.append(trend);
 
+  // games vs GNUbg
+  const ph = (s.playHistory || []).filter(x => x.kind !== 'match game');
+  const pc = h('div', { class: 'card' }, h('h3', {}, 'Games and matches vs GNUbg'));
+  if (!ph.length) pc.append(h('p', { class: 'small' }, 'Finished games and matches (with grading on) show up here with their GNUbg rating.'));
+  else {
+    const ul = h('ul', { class: 'blunders' });
+    for (const x of ph.slice(0, 15)) ul.append(h('li', {},
+      h('span', {}, new Date(x.t).toLocaleDateString(), ' · ', x.kind),
+      h('span', {}, h('b', {}, x.rating), ` · ${(1000 * x.loss / x.n).toFixed(1)} (${x.n} decisions)`)));
+    pc.append(ul);
+  }
+  root.append(pc);
+
   // blunder log
   const card = h('div', { class: 'card' }, h('h3', {}, 'Mistakes to review'));
   if (!s.blunders.length) card.append(h('p', { class: 'small' }, 'Errors and blunders (losing 0.08 or more) show up here so you can try them again.'));

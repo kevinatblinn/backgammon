@@ -208,3 +208,15 @@ footer a { color: var(--muted); }
   .prompt { font-size: 15px; margin: 0 0 6px; }
   footer { display: none; }
 }
+
+/* game / match summary */
+.summary { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin: 10px 0; background: #fffaf0; }
+.summary h3 { margin: 0 0 8px; font-size: 16px; }
+.summary .rating { display: flex; justify-content: space-between; align-items: baseline; background: var(--ink); color: #fff; border-radius: 10px; padding: 8px 12px; margin-bottom: 8px; }
+.summary .rating .small { color: #ddd; }
+.summary .rating b { font-size: 20px; }
+.summary-table tr { cursor: default; }
+.summary .kv { margin-top: 8px; }
+.swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; }
+.swatch.best { background: var(--good); } .swatch.good { background: var(--ok); } .swatch.doubtful { background: var(--doubt); }
+.swatch.error { background: var(--bad); } .swatch.blunder { background: var(--blunder); }

@@ -108,3 +108,42 @@ export function setPref(k, v) {
   const p = prefs(); p[k] = v;
   try { localStorage.setItem(PKEY, JSON.stringify(p)); } catch {}
 }
+
+// ---------- performance summary (GNUbg rating scale, from gnubg analysis.c) ----------
+const RATINGS = [[0.002, 'Supernatural'], [0.005, 'World class'], [0.008, 'Expert'], [0.012, 'Advanced'],
+  [0.018, 'Intermediate'], [0.026, 'Casual player'], [0.035, 'Beginner'], [Infinity, 'Awful!']];
+export function gnubgRating(errPerDecision) {
+  return RATINGS.find(([t]) => errPerDecision < t)[1];
+}
+
+// decisions: [{ type: 'checker'|'cube', loss }]
+export function summaryCard(title, decisions) {
+  const order = ['best', 'good', 'doubtful', 'error', 'blunder'];
+  const labels = { best: 'Best', good: 'Good', doubtful: 'Doubtful', error: 'Error', blunder: 'Blunder' };
+  const count = (type, cls) => decisions.filter(d => (!type || d.type === type) && classify(d.loss).id === cls).length;
+  const n = decisions.length;
+  const total = decisions.reduce((a, d) => a + d.loss, 0);
+  const card = h('div', { class: 'summary' }, h('h3', {}, title));
+  if (!n) {
+    card.append(h('p', { class: 'small' }, 'No graded decisions. (Turn on "Grade my moves and cube decisions" in Game settings.)'));
+    return card;
+  }
+  const rate = total / n;
+  const tbody = h('tbody');
+  for (const k of order) {
+    tbody.append(h('tr', {}, h('td', {}, h('span', { class: 'swatch ' + k }), labels[k]),
+      h('td', { class: 'num' }, count('checker', k)), h('td', { class: 'num' }, count('cube', k)), h('td', { class: 'num' }, h('b', {}, count(null, k)))));
+  }
+  card.append(
+    h('div', { class: 'rating' }, h('span', { class: 'small' }, 'GNUbg rating'), h('b', {}, gnubgRating(rate))),
+    h('table', { class: 'moves summary-table' },
+      h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', { class: 'num' }, 'Checker'), h('th', { class: 'num' }, 'Cube'), h('th', { class: 'num' }, 'Total'))),
+      tbody),
+    h('div', { class: 'kv' },
+      h('span', {}, 'Decisions graded'), h('span', {}, n),
+      h('span', {}, 'Equity lost'), h('span', {}, total.toFixed(3)),
+      h('span', {}, 'Error rate (per decision × 1000)'), h('span', {}, (1000 * rate).toFixed(1)),
+      h('span', {}, 'PR (XG-style, 500 × error rate)'), h('span', {}, (500 * rate).toFixed(1))),
+    h('p', { class: 'small' }, 'Forced moves and auto-played moves are not counted. Lower error rate and PR are better.'));
+  return card;
+}
