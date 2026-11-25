@@ -5,6 +5,20 @@ import { Analyzer } from './analyze.js';
 import { Play } from './play.js';
 import { $, h, loadStats, resetStats, classify, prefs, setPref } from './ui.js';
 
+// Remember Training and Game settings between visits (before the modes read them).
+const SET_KEY = 'bgtrainer.settings';
+(() => {
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(SET_KEY)) || {}; } catch {}
+  document.querySelectorAll('.settings select[id], .settings input[type=checkbox][id]').forEach(el => {
+    if (el.id in saved) el.type === 'checkbox' ? (el.checked = saved[el.id]) : (el.value = saved[el.id]);
+    el.addEventListener('change', () => {
+      saved[el.id] = el.type === 'checkbox' ? el.checked : el.value;
+      try { localStorage.setItem(SET_KEY, JSON.stringify(saved)); } catch {}
+    });
+  });
+})();
+
 let trainer, analyzer, play;
 let trainerStarted = false;
 

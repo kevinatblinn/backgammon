@@ -33,6 +33,7 @@ export class Play {
     this.replay = new Replay(this.view, () => ({ cube: this.cubeView() }));
     this.gen = 0;
     this.turn = null;
+    this.snaps = []; this.voided = new Set(); this.nextId = 1; this.curId = 0; this.inTurn = false; this.takebacks = 0;
     this.match = null;           // { length, h, c, crawfordGame, crawfordUsed, over }
     this.engine = mainEngine;
     this.cube = { value: 1, owner: 'centre' };
@@ -94,6 +95,7 @@ export class Play {
     if (!continuing) this.matchDecisions = [];
     this.gameDecisions = [];
     this.pendingGrades = [];
+    this.snaps = []; this.inTurn = false; this.takebacks = 0;
     this.drawScore();
     const gen = ++this.gen;
     this.input = null; this.preview = null; this.lastMove = []; this.hint = null;
@@ -130,8 +132,47 @@ export class Play {
   // ---------- human ----------
   setTurn(t) { this.turn = t; $('#p-resign').hidden = t !== 'h'; }
 
+  takebackOn() { return $('#p-undo').checked; }
+
+  // Called when the human's turn starts: remember the position so it can be taken back.
+  beginTurn() {
+    if (this.inTurn) return;
+    this.inTurn = true;
+    this.curId = this.nextId++;
+    this.snaps.push({ id: this.curId, h: this.h.slice(), c: this.c.slice(), cube: { ...this.cube },
+      logLen: $('#p-log').children.length, dice: null, lastMove: this.lastMove });
+  }
+
+  canTakeBack() { return this.takebackOn() && this.snaps.length >= (this.inTurn ? 2 : 1); }
+
+  // Take back your previous move (and GNUbg's reply). Same dice, so it's a retry, not a reroll.
+  takeBack() {
+    if (!this.canTakeBack()) return;
+    const s = this.snaps[this.snaps.length - (this.inTurn ? 2 : 1)];
+    this.snaps.length = this.snaps.indexOf(s);
+    for (let id = s.id; id < this.nextId; id++) this.voided.add(id);
+    const keep = d => !this.voided.has(d.id);
+    this.gameDecisions = this.gameDecisions.filter(keep);
+    this.matchDecisions = this.matchDecisions.filter(keep);
+    this.h = s.h.slice(); this.c = s.c.slice(); this.cube = { ...s.cube }; this.lastMove = s.lastMove;
+    const log = $('#p-log');
+    while (log.children.length > s.logLen) log.lastChild.remove();
+    this.takebacks++;
+    this.log('↩ Took back your move.', 'me');
+    $('#p-hint').innerHTML = '';
+    this.stopReplay();
+    this.inTurn = false;
+    const gen = ++this.gen;
+    if (s.dice) this.humanMove(s.dice, gen); else this.humanPreRoll(gen);
+  }
+
+  undoButton() {
+    return this.takebackOn() ? h('button', { disabled: !this.canTakeBack(), onclick: () => this.takeBack() }, 'Undo') : null;
+  }
+
   humanPreRoll(gen) {
     if (gen !== this.gen) return;
+    this.beginTurn();
     this.setTurn('h');
     this.input = null; this.preview = null; this.hint = null;
     const canDouble = this.mayDouble('h');
@@ -143,18 +184,21 @@ export class Play {
     this.buttons([
       h('button', { class: 'primary', onclick: () => { this.gradeNoDouble(); this.humanMove([die(), die()], gen); } }, 'Roll'),
       canDouble ? h('button', { onclick: () => this.humanDouble(gen) }, `Double to ${this.cube.value * 2}`) : null,
+      this.undoButton(),
     ].filter(Boolean));
   }
 
   // Record a graded decision for the game/match summary.
-  note(type, loss) {
-    const d = { type, loss };
+  note(type, loss, id = this.curId) {
+    if (this.voided.has(id)) return; // that move was taken back
+    const d = { type, loss, id };
     this.gameDecisions.push(d);
     this.matchDecisions.push(d);
   }
   track(p) { this.pendingGrades.push(p.catch(() => {})); return p; }
 
   gradeNoDouble() {
+    const id = this.curId;
     const p = this.cubeCheck;
     this.cubeCheck = null;
     if (!p) return;
@@ -162,8 +206,8 @@ export class Play {
       if (!c) return;
       const dEq = Math.min(c.dt, c.dp), loss = Math.max(0, dEq - c.nd);
       // like GNUbg, only count no-double decisions that were close (or wrong)
-      if (loss > 0.0005 || dEq - c.nd > -0.2) this.note('cube', loss);
-      if (loss > 0.0005) {
+      if (loss > 0.0005 || dEq - c.nd > -0.2) this.note('cube', loss, id);
+      if (loss > 0.0005 && !this.voided.has(id)) {
         const cls = classify(loss);
         this.log(`You didn't double — ${cls.label} (−${loss.toFixed(3)}). GNUbg: ${c.proper}.`, 'me cube-' + cls.id);
         this.cubeVerdict(cls, `You should have doubled. GNUbg: ${c.proper}.`, loss);
@@ -173,6 +217,8 @@ export class Play {
 
   async humanMove(dice, gen) {
     if (gen !== this.gen) return;
+    this.beginTurn();
+    this.snaps[this.snaps.length - 1].dice = dice;
     this.setTurn('h');
     this.dice = dice;
     this.preview = null; this.hint = null;
@@ -194,7 +240,11 @@ export class Play {
     this.input.autoSelect();
     this.prompt(`You rolled ${dice[0]}-${dice[1]}.`);
     this.buttons([
-      h('button', { onclick: () => { this.hint = null; this.input.undo(); this.redraw(); } }, 'Undo'),
+      h('button', { onclick: () => {
+        this.hint = null;
+        if (this.input && this.input.steps.length) { this.input.undo(); this.redraw(); }
+        else this.takeBack();
+      } }, 'Undo'),
       h('button', { class: 'primary', id: 'p-done', disabled: true, onclick: () => this.humanDone(gen) }, 'Done'),
       eligible ? h('button', { onclick: () => this.autoMove(gen) }, 'Auto') : h('button', { onclick: () => this.showHint() }, 'Hint'),
     ]);
@@ -264,12 +314,12 @@ export class Play {
     const rd = { board: inp.start, dice, steps: inp.steps, bestP: this.analysisP, text: () => rd.graded || BG.formatMove(inp.steps) };
     this.makeReplayable(li, rd);
     if (this.analysisP) {
-      const yourKey = inp.resultKey;
+      const yourKey = inp.resultKey, id = this.curId;
       this.track(this.analysisP.then(moves => {
         const y = moves.find(m => m.key === yourKey);
         if (!y) return;
         const loss = Math.max(0, moves[0].eq - y.eq), c = classify(loss);
-        if (moves.length > 1) this.note('checker', loss); // forced moves don't count
+        if (moves.length > 1) this.note('checker', loss, id); // forced moves don't count
         rd.graded = y.move;
         li.textContent = `You: ${dice[0]}-${dice[1]} ${y.move}` + (loss > 0.0005 ? ` — ${c.label} (−${loss.toFixed(3)}; best ${moves[0].move})` : ' ✓');
       }));
@@ -357,6 +407,7 @@ export class Play {
   // ---------- computer ----------
   async compTurn(gen) {
     if (gen !== this.gen) return;
+    this.inTurn = false;
     this.setTurn('c');
     this.draw({});
     if (this.mayDouble('c')) {
@@ -372,13 +423,19 @@ export class Play {
     const v = this.cube.value * 2;
     // analysis for grading the take/pass, from GNUbg's (the doubler's) side
     const gradeP = this.grading() ? this.engine.analyzeCube(this.boardFor('c'), this.opts('c', { plies: 2 })) : null;
+    let hinted = false;
+    const id = this.curId;
     const grade = async took => {
       const g = gradeP && await gradeP;
       if (!g) return;
+      if (hinted) {
+        this.log(`Your ${took ? 'take' : 'pass'} (after a hint — not counted)`, 'me');
+        return;
+      }
       const best = Math.min(g.dt, g.dp), loss = Math.max(0, (took ? g.dt : g.dp) - best);
       const right = g.dt <= g.dp ? 'take' : 'pass';
       const cls = classify(loss);
-      this.note('cube', loss);
+      this.note('cube', loss, id);
       this.cubeVerdict(cls, loss > 0.0005
         ? `You should ${right}. You lost ${loss.toFixed(3)}. GNUbg: ${g.proper}.`
         : `${right[0].toUpperCase() + right.slice(1)} is right. GNUbg: ${g.proper}.`, loss);
@@ -402,7 +459,24 @@ export class Play {
         await grade(false);
         this.endGame('c', this.cube.value);
       } }, 'Pass'),
-    ]);
+      h('button', { onclick: async () => {
+        hinted = true;
+        const box = $('#p-hint');
+        box.innerHTML = '<p class="small">Thinking…</p>';
+        const g = await (gradeP || this.engine.analyzeCube(this.boardFor('c'), this.opts('c', { plies: 2 })));
+        if (!g) { box.innerHTML = ''; return; }
+        const take = g.dt <= g.dp;
+        const you = x => (x <= 0 ? '+' : '−') + Math.abs(x).toFixed(3);
+        box.innerHTML = '';
+        box.append(h('div', { class: 'verdict ' + (take ? 'best' : 'error') }, h('b', {}, `Hint: ${take ? 'Take' : 'Pass'}`), `GNUbg: ${g.proper}.`),
+          h('div', { class: 'kv' },
+            h('span', {}, 'Your equity if you take'), h('span', {}, you(g.dt)),
+            h('span', {}, 'Your equity if you pass'), h('span', {}, you(g.dp))),
+          g.probs ? h('p', { class: 'probs' }, `Your chances: win ${(100 * g.probs[3]).toFixed(1)}%, GNUbg wins a gammon ${(100 * g.probs[1]).toFixed(1)}%`) : null,
+          h('p', { class: 'small' }, 'Equity per point of the current cube. Decisions made after a hint are not counted in your summary.'));
+      } }, 'Hint'),
+      this.undoButton(),
+    ].filter(Boolean));
   }
 
   async compMove(dice, gen) {
@@ -490,6 +564,7 @@ export class Play {
       return;
     }
     const oneGameMatch = matchOver && this.matchDecisions.length === this.gameDecisions.length;
+    if (this.takebacks) box.append(h('p', { class: 'small' }, `You took back ${this.takebacks} move${this.takebacks > 1 ? 's' : ''} this game; taken-back moves aren't counted.`));
     box.append(summaryCard(oneGameMatch ? `Match summary (${this.match.length}-point match)` : 'Game summary', this.gameDecisions));
     if (matchOver && !oneGameMatch) box.append(summaryCard(`Match summary (${this.match.length}-point match)`, this.matchDecisions));
     // keep a short history for the Stats page
