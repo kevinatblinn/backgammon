@@ -246,8 +246,9 @@ export class Play {
         else this.takeBack();
       } }, 'Undo'),
       h('button', { class: 'primary', id: 'p-done', disabled: true, onclick: () => this.humanDone(gen) }, 'Done'),
-      eligible ? h('button', { onclick: () => this.autoMove(gen) }, 'Auto') : h('button', { onclick: () => this.showHint() }, 'Hint'),
-    ]);
+      h('button', { onclick: () => this.showHint() }, 'Hint'),
+      eligible ? h('button', { onclick: () => this.autoMove(gen) }, 'Auto') : null,
+    ].filter(Boolean));
     this.redraw();
   }
 
