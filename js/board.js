@@ -82,12 +82,12 @@ export class BoardView {
       const mine = b.me[i], theirs = b.opp[23 - i];
       const n = mine || theirs;
       if (!n) continue;
-      this.stack(pointGeom(i), n, mine ? 'me' : 'opp', i, mine ? (state.tint?.[i] || 0) : 0);
+      this.stack(pointGeom(i), n, mine ? 'me' : 'opp', i, mine ? (state.tint?.[i] || 0) : (state.tintOpp?.[23 - i] || 0));
     }
 
     // bar: my checkers lower half, opponent's upper half
     this.barStack(b.me[24], 'me', state.tint?.[24] || 0);
-    this.barStack(b.opp[24], 'opp');
+    this.barStack(b.opp[24], 'opp', state.tintOpp?.[24] || 0);
 
     // borne off
     this.tray(15 - sum(b.me), 'me');
@@ -144,8 +144,9 @@ export class BoardView {
 
     if (state.banner) {
       const g = el('g', { class: 'banner ' + (state.banner.kind || '') }, s);
-      el('rect', { x: LQ + 10, y: H / 2 - 22, width: 6 * PW - 20, height: 44, rx: 10 }, g);
-      el('text', { x: LQ + 3 * PW, y: H / 2 + 7 }, g).textContent = state.banner.text;
+      const qx = state.diceOwner === 'opp' ? RQ : LQ; // keep clear of the dice
+      el('rect', { x: qx + 10, y: H / 2 - 22, width: 6 * PW - 20, height: 44, rx: 10 }, g);
+      el('text', { x: qx + 3 * PW, y: H / 2 + 7 }, g).textContent = state.banner.text;
     }
 
     if (state.message) {
@@ -197,6 +198,25 @@ export class BoardView {
     return { x, y: top ? TOP + R + 1 + k * 2 * R : BOT - R - 1 - k * 2 * R };
   }
 
+  // Same as topSpot / landingSpot, for either side. For 'opp', i is the
+  // opponent's own index (0 = their ace point, 24 = their bar, -1 = off).
+  topSpotSide(b, side, i) {
+    if (side === 'me') return this.topSpot(b, i);
+    const n = b.opp[i];
+    if (!n) return null;
+    if (i === 24) return { x: BARX + BARW / 2, y: H / 2 - R - 30 };
+    const { x, top } = pointGeom(23 - i);
+    const k = Math.min(n, 5) - 1;
+    return { x, y: top ? TOP + R + 1 + k * 2 * R : BOT - R - 1 - k * 2 * R };
+  }
+  landingSpotSide(b, side, i) {
+    if (side === 'me') return this.landingSpot(b, i);
+    if (i === -1) return { x: TRAYX + TRAYW / 2, y: H / 2 - 100 };
+    const { x, top } = pointGeom(23 - i);
+    const k = Math.min(b.opp[i], 4);
+    return { x, y: top ? TOP + R + 1 + k * 2 * R : BOT - R - 1 - k * 2 * R };
+  }
+
   stack({ x, top }, n, who, idx, tint = 0) {
     const shown = Math.min(n, 5);
     for (let k = 0; k < shown; k++) {
@@ -240,10 +260,10 @@ export class BoardView {
   }
 
   // A checker drawn on top of the board, moved by the replay animation.
-  floating(best) {
+  floating(best, who = 'me') {
     const g = el('g', { class: 'floating' }, this.svg);
-    const c1 = el('circle', { r: R - 1, class: 'chk me' + (best ? ' best' : '') }, g);
-    const c2 = el('circle', { r: R - 8, class: 'chk-ring me' + (best ? ' best' : '') }, g);
+    const c1 = el('circle', { r: R - 1, class: `chk ${who}` + (best ? ' best' : '') }, g);
+    const c2 = el('circle', { r: R - 8, class: `chk-ring ${who}` + (best ? ' best' : '') }, g);
     return { move: (x, y) => { for (const c of [c1, c2]) { c.setAttribute('cx', x); c.setAttribute('cy', y); } }, remove: () => g.remove() };
   }
 

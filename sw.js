@@ -1,13 +1,13 @@
 // sw.js — offline support.
 // App files: network first (so updates show up right away), falling back to the
 // cache when offline. Engine files (about 5 MB): cache first, since they rarely change.
-const APP = 'bg-app-v6';
+const APP = 'bg-app-v8';
 const ENGINE = 'bg-engine-v2'; // bump when engine/ is rebuilt
 
 const APP_FILES = [
   './', 'index.html', 'css/style.css', 'manifest.webmanifest',
   'js/main.js', 'js/bg.js', 'js/engine.js', 'js/board.js', 'js/input.js',
-  'js/ui.js', 'js/replay.js', 'js/trainer.js', 'js/analyze.js', 'js/play.js',
+  'js/ui.js', 'js/replay.js', 'js/review.js', 'js/trainer.js', 'js/analyze.js', 'js/play.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-180.png',
 ];
 const ENGINE_FILES = ['engine/engine-worker.js', 'engine/gnubg.js', 'engine/gnubg.wasm', 'engine/gnubg.data'];

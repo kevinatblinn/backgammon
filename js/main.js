@@ -3,6 +3,7 @@ import { engineReady } from './engine.js';
 import { Trainer } from './trainer.js';
 import { Analyzer } from './analyze.js';
 import { Play } from './play.js';
+import { Review } from './review.js';
 import { $, h, loadStats, resetStats, classify, prefs, setPref } from './ui.js';
 
 // Remember Training and Game settings between visits (before the modes read them).
@@ -37,7 +38,8 @@ document.querySelector('.tabs').addEventListener('click', e => {
 trainer = new Trainer((board, dice) => { analyzer.load(board, dice); showTab('analyze'); });
 analyzer = new Analyzer((board, dice, cube) => { showTab('play'); play.newGame({ board, dice, cube }); });
 play = new Play();
-window.bgApp = { trainer, analyzer, play }; // handy for debugging in the console
+const review = new Review();
+window.bgApp = { trainer, analyzer, play, review }; // handy for debugging in the console
 
 engineReady.then(() => {
   const s = $('#engine-status');
@@ -135,7 +137,7 @@ function renderStats() {
 }
 
 const start = (location.hash || '#train').slice(1);
-showTab(['train', 'analyze', 'play', 'stats'].includes(start) ? start : 'train');
+showTab(['train', 'analyze', 'play', 'review', 'stats'].includes(start) ? start : 'train');
 
 // ---------- draggable divider between board and side panel ----------
 const SPLIT_KEY = 'bgtrainer.boardWidth';
@@ -172,4 +174,9 @@ document.querySelectorAll('.splitter').forEach(sp => {
     sp.addEventListener('pointermove', move);
     sp.addEventListener('pointerup', up);
   });
+});
+
+window.addEventListener('hashchange', () => {
+  const t = location.hash.slice(1);
+  if (['train', 'analyze', 'play', 'review', 'stats'].includes(t)) showTab(t);
 });

@@ -95,7 +95,7 @@ export class Play {
     if (!continuing) this.matchDecisions = [];
     this.gameDecisions = [];
     this.pendingGrades = [];
-    this.snaps = []; this.inTurn = false; this.takebacks = 0;
+    this.snaps = []; this.inTurn = false; this.takebacks = 0; this.resignDeclined = 0;
     this.drawScore();
     const gen = ++this.gen;
     this.input = null; this.preview = null; this.lastMove = []; this.hint = null;
@@ -411,6 +411,8 @@ export class Play {
     this.inTurn = false;
     this.setTurn('c');
     this.draw({});
+    if (await this.compConsidersResigning(gen)) return;
+    if (gen !== this.gen) return;
     if (this.mayDouble('c')) {
       this.prompt('GNUbg is thinking…');
       const c = await this.engine.analyzeCube(this.boardFor('c'), this.opts('c', { plies: this.level().cubePlies }));
@@ -418,6 +420,40 @@ export class Play {
       if (c && c.shouldDouble) return this.compOffers(gen);
     }
     this.compMove([die(), die()], gen);
+  }
+
+  // GNUbg's own rule (play.c / getResignation): only in a race, and only when
+  // resigning costs it nothing — no chance to win, and the gammon/backgammon
+  // outcome is already certain. Returns true if it is waiting on your answer.
+  async compConsidersResigning(gen) {
+    const b = this.boardFor('c');
+    if (!BG.isRace(b)) return false;
+    let c;
+    try { c = await mainEngine.analyzeCube(b, { plies: 0, cube: { value: 1, owner: 'centre' } }); } catch { return false; }
+    if (gen !== this.gen || !c || !c.probs) return false;
+    const [w, , , , lg, lbg] = c.probs, eps = 1e-3;
+    if (w > eps) return false;
+    let n = 0;
+    if (lbg > 1 - eps) n = 3;
+    else if (lbg < eps && lg > 1 - eps) n = 2;
+    else if (lg < eps) n = 1;
+    if (!n || n <= (this.resignDeclined || 0)) return false;
+    const pts = n * this.cube.value;
+    const what = ['', 'a single game', 'a gammon', 'a backgammon'][n];
+    this.prompt(`GNUbg resigns ${what} (${pts} point${pts > 1 ? 's' : ''}). Accept?`);
+    this.draw({ message: 'GNUbg resigns' });
+    this.buttons([
+      h('button', { class: 'primary', onclick: () => {
+        this.log(`GNUbg resigns ${what}. You accept.`);
+        this.endGame('h', pts, ' (GNUbg resigned)');
+      } }, 'Accept'),
+      h('button', { onclick: () => {
+        this.resignDeclined = n;
+        this.log(`GNUbg resigns ${what}. You decline and play on.`);
+        this.compMove([die(), die()], gen);
+      } }, 'Decline'),
+    ]);
+    return true;
   }
 
   compOffers(gen) {
@@ -521,7 +557,7 @@ export class Play {
       points = t * this.cube.value;
     }
     const pts = `${points} point${points > 1 ? 's' : ''}`;
-    let msg = winner === 'h' ? `You win ${pts}${kind}!` : `GNUbg wins ${pts}${kind}${how}.`;
+    let msg = winner === 'h' ? `You win ${pts}${kind}${how}!` : `GNUbg wins ${pts}${kind}${how}.`;
     const s = loadStats();
     let next = 'Next game';
     const m = this.match;

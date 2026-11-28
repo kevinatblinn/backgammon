@@ -22,6 +22,7 @@
     <button data-tab="train" class="active">Train</button>
     <button data-tab="analyze">Analyze</button>
     <button data-tab="play">Play</button>
+    <button data-tab="review">Review</button>
     <button data-tab="stats">Stats</button>
   </nav>
   <div id="engine-status" class="engine-status" title="Loading engine…"><span class="dot-status"></span><span class="es-text">Loading engine…</span></div>
@@ -155,6 +156,34 @@
       </div>
       <div id="p-hint"></div>
       <ol class="log" id="p-log"></ol>
+    </aside>
+  </section>
+
+  <!-- REVIEW -->
+  <section id="tab-review" class="tab">
+    <div class="board-wrap" id="review-board"></div>
+    <div class="splitter" title="Drag to resize the board (double-tap to reset)"><span></span></div>
+    <aside class="panel">
+      <details id="r-input" class="settings" open>
+        <summary>Paste a game to review</summary>
+        <p class="small">Paste a game record (one roll or move per line, e.g. <span class="mono">P1:  4-2</span> then <span class="mono">P1: 8/4</span>). GNUbg grades every checker move and cube decision for both players.</p>
+        <textarea id="r-text" rows="10" spellcheck="false" placeholder="L6:  6-3,&#10;L6: 24/18,&#10;L6: 18/15,&#10;P1:  4-2,&#10;…"></textarea>
+        <div class="row">
+          <label>Depth
+            <select id="r-ply"><option value="1">1-ply (fast)</option><option value="2" selected>2-ply</option><option value="3">3-ply (slow)</option></select></label>
+          <label id="r-bottom-row" hidden>Show at the bottom
+            <select id="r-bottom"></select></label>
+        </div>
+        <div class="buttons"><button class="primary" id="r-go">Analyze game</button></div>
+      </details>
+      <p class="small" id="r-status"></p>
+      <div id="r-results"></div>
+      <div class="buttons" id="r-nav" hidden>
+        <button id="r-prev">◀ Prev</button><button id="r-next">Next ▶</button>
+        <label class="check"><input type="checkbox" id="r-mistakes"> Only mistakes</label>
+      </div>
+      <div id="r-detail"></div>
+      <div id="r-list" class="review-list"></div>
     </aside>
   </section>
 

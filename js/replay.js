@@ -1,4 +1,4 @@
-// replay.js — loops "your move" then "best move" on a board until stopped.
+// replay.js — loops "move played" then "best move" on a board until stopped.
 import * as BG from './bg.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -17,22 +17,23 @@ export class Replay {
     this.token = 0;
   }
 
-  get active() { return this.token > 0 && this.running; }
-
   stop() { this.token++; this.running = false; }
 
-  // spec: { board, dice, yours: {steps, text}, best: {steps, text} | null }
+  // spec: { board (from the mover's view), dice, yours: {steps, text, label?},
+  //         best: {steps, text} | null, side: 'me' | 'opp' (where the mover sits on screen) }
   async start(spec) {
     const tok = ++this.token;
     this.running = true;
+    const side = spec.side || 'me';
     const same = !spec.best || BG.key(this.result(spec.board, spec.yours.steps)) === BG.key(this.result(spec.board, spec.best.steps));
     const alive = () => tok === this.token;
+    const who = spec.yours.label || 'You';
     while (alive()) {
-      await this.play(spec, spec.yours.steps, false, same ? `Your move: ${spec.yours.text} ✓ best` : `You: ${spec.yours.text}`, alive);
+      await this.play(spec, side, spec.yours.steps, false, same ? `${who}: ${spec.yours.text} ✓ best` : `${who}: ${spec.yours.text}`, alive);
       if (!alive()) break;
       await sleep(1300);
       if (!same && alive()) {
-        await this.play(spec, spec.best.steps, true, `Best: ${spec.best.text}`, alive);
+        await this.play(spec, side, spec.best.steps, true, `Best: ${spec.best.text}`, alive);
         if (!alive()) break;
         await sleep(1600);
       }
@@ -41,29 +42,32 @@ export class Replay {
 
   result(board, steps) { let b = board; for (const st of steps) b = BG.applyStep(b, st); return b; }
 
-  async play(spec, steps, best, label, alive) {
-    let b = spec.board;
+  async play(spec, side, steps, best, label, alive) {
+    let b = spec.board; // mover's view
+    const toView = x => (side === 'me' ? x : BG.swap(x));
     const tint = {};
     const banner = { text: label, kind: best ? 'best' : '' };
-    const frame = (board, usedDice) => this.view.render({ ...this.extra(), board, dice: spec.dice, usedDice, diceOwner: 'me', tint: best ? tint : null, banner });
+    const frame = (board, usedDice) => this.view.render({
+      ...this.extra(), board: toView(board), dice: spec.dice, usedDice, diceOwner: side,
+      tint: best && side === 'me' ? tint : null, tintOpp: best && side === 'opp' ? tint : null, banner,
+    });
     frame(b, []);
     await sleep(700);
     const used = [];
     for (const st of steps) {
       if (!alive()) return;
-      const from = this.view.topSpot(b, st.from);
-      const to = this.view.landingSpot(b, st.to);
-      // board with the moving checker lifted off its point
+      const from = this.view.topSpotSide(toView(b), side, st.from);
+      const to = this.view.landingSpotSide(toView(b), side, st.to);
       const lifted = BG.clone(b); lifted.me[st.from]--;
       if (best && tint[st.from]) tint[st.from]--;
       frame(lifted, used);
-      const f = this.view.floating(best);
+      const f = this.view.floating(best, side);
       const t0 = performance.now(), dur = 420;
       await new Promise(res => {
         const tick = now => {
           if (!alive()) { f.remove(); return res(); }
           const k = Math.min(1, (now - t0) / dur), e = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
-          f.move(from.x + (to.x - from.x) * e, from.y + (to.y - from.y) * e);
+          if (from && to) f.move(from.x + (to.x - from.x) * e, from.y + (to.y - from.y) * e);
           k < 1 ? requestAnimationFrame(tick) : res();
         };
         requestAnimationFrame(tick);
