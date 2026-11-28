@@ -3,6 +3,7 @@ import * as BG from './bg.js';
 import { analyzeMoves, analyzeCube } from './engine.js';
 import { BoardView } from './board.js';
 import { $, h, movesTable, cubeTable } from './ui.js';
+import { explainBlock, checkerPrompt, cubePrompt } from './explain.js';
 
 export class Analyzer {
   constructor(onPlayFrom) {
@@ -106,12 +107,14 @@ export class Analyzer {
       res.append(
         h('p', {}, h('b', {}, `Best ${dice[0]}-${dice[1]}: `), moves[0].move),
         movesTable(moves, { limit: 20, onPick: m => { this.preview = BG.applyNotation(this.board, m.move); this.draw(); } }),
+        explainBlock(() => checkerPrompt({ board: this.board, dice, moves, cube })),
         h('div', { class: 'buttons' }, h('button', { onclick: () => { this.preview = null; this.draw(); } }, 'Back to position')));
     } else {
       const c = await analyzeCube(this.board, { plies, cube });
       res.innerHTML = '';
       if (!c) { res.textContent = 'You cannot double: your opponent owns the cube. Pick dice to analyze a move.'; return; }
-      res.append(cubeTable(c, 'You are on roll and deciding whether to double.'));
+      res.append(cubeTable(c, 'You are on roll and deciding whether to double.'),
+        explainBlock(() => cubePrompt({ board: this.board, cube: c, cubeState: cube, role: 'double' })));
     }
   }
 }

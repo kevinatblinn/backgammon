@@ -5,6 +5,7 @@ import { Analyzer } from './analyze.js';
 import { Play } from './play.js';
 import { Review } from './review.js';
 import { $, h, loadStats, resetStats, classify, prefs, setPref } from './ui.js';
+import { aiSettingsCard } from './explain.js';
 
 // Remember Training and Game settings between visits (before the modes read them).
 const SET_KEY = 'bgtrainer.settings';
@@ -131,6 +132,7 @@ function renderStats() {
   card.append(ul);
   root.append(card);
 
+  root.append(aiSettingsCard());
   root.append(h('div', { class: 'card' }, h('h3', {}, 'Data'),
     h('p', { class: 'small' }, 'Your stats are stored only in this browser.'),
     h('div', { class: 'buttons' }, h('button', { onclick: () => { if (confirm('Erase all training stats?')) { resetStats(); renderStats(); } } }, 'Reset stats'))));

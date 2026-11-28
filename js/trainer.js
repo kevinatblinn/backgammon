@@ -4,6 +4,7 @@ import { analyzeMoves, analyzeCube } from './engine.js';
 import { BoardView } from './board.js';
 import { MoveInput } from './input.js';
 import { $, h, classify, movesTable, cubeTable, fmtEq, recordDecision, loadStats, prefs } from './ui.js';
+import { explainBlock, checkerPrompt, cubePrompt } from './explain.js';
 
 const rand = n => Math.floor(Math.random() * n);
 const rollDice = () => [1 + rand(6), 1 + rand(6)];
@@ -236,6 +237,7 @@ export class Trainer {
     res.append(verdict,
       this.hintUsed ? h('p', { class: 'small' }, 'You used a hint, so this position wasn\'t counted in your stats.') : null,
       movesTable(moves, { yourKey, onPick: m => { this.preview = BG.applyNotation(this.state.board, m.move); this.draw(); } }),
+      explainBlock(() => checkerPrompt({ board: this.state.board, dice: d, moves, yourKey })),
       h('p', { class: 'small' }, 'Click a move to see it on the board.'));
     this.setButtons([
       h('button', { class: 'primary', onclick: () => this.next() }, 'Next position'),
@@ -308,7 +310,9 @@ export class Trainer {
     res.innerHTML = '';
     res.append(
       h('div', { class: 'verdict ' + cls.id }, h('b', {}, cls.label), loss > 0.0005 ? `Correct: ${right}. You lost ${loss.toFixed(3)}.` : `${right} is correct.`),
-      cubeTable(c, sc === 'take' ? 'Equities are from the doubler\'s side (lower is better for you as taker).' : null));
+      cubeTable(c, sc === 'take' ? 'Equities are from the doubler\'s side (lower is better for you as taker).' : null),
+      explainBlock(() => cubePrompt({ board: sc === 'take' ? BG.swap(this.state.board) : this.state.board, cube: c, role: sc === 'take' ? 'take' : 'double',
+        question: sc === 'take' ? `The player is O and chose to ${yourText.toLowerCase()}. Explain GNUbg's verdict for O.` : `The player is X and chose: ${yourText}. Explain GNUbg's verdict.` })));
     this.setButtons([
       h('button', { class: 'primary', onclick: () => this.next() }, 'Next position'),
       h('button', { onclick: () => this.onOpenAnalyzer(sc === 'take' ? BG.swap(this.state.board) : this.state.board, null) }, 'Open in analyzer'),

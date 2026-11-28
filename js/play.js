@@ -5,6 +5,7 @@ import { BoardView } from './board.js';
 import { MoveInput } from './input.js';
 import { Replay, stepsFor } from './replay.js';
 import { $, h, classify, movesTable, loadStats, saveStats, prefs, summaryCard, gnubgRating } from './ui.js';
+import { explainBlock, checkerPrompt, cubePrompt } from './explain.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const die = () => {
@@ -300,7 +301,8 @@ export class Play {
     $('#p-hint').innerHTML = '';
     $('#p-hint').append(h('p', {}, h('b', {}, 'Best: '), moves[0].move, ' — the blue ring shows the first checker to move.'),
       movesTable(moves, { limit: 5, onPick: m => { this.hint = null; this.preview = BG.applyNotation(board, m.move); this.redraw(); } }),
-      h('p', { class: 'small' }, 'Click a move to preview it; click the board to keep playing.'));
+      h('p', { class: 'small' }, 'Click a move to preview it; click the board to keep playing.'),
+      explainBlock(() => checkerPrompt({ board, dice: this.dice, moves, cube: this.cubeFor('h'), match: this.matchFor('h') })));
     this.redraw();
   }
 
@@ -510,7 +512,8 @@ export class Play {
             h('span', {}, 'Your equity if you take'), h('span', {}, you(g.dt)),
             h('span', {}, 'Your equity if you pass'), h('span', {}, you(g.dp))),
           g.probs ? h('p', { class: 'probs' }, `Your chances: win ${(100 * g.probs[3]).toFixed(1)}%, GNUbg wins a gammon ${(100 * g.probs[1]).toFixed(1)}%`) : null,
-          h('p', { class: 'small' }, 'Equity per point of the current cube. Decisions made after a hint are not counted in your summary.'));
+          h('p', { class: 'small' }, 'Equity per point of the current cube. Decisions made after a hint are not counted in your summary.'),
+          explainBlock(() => cubePrompt({ board: this.boardFor('c'), cube: g, cubeState: this.cubeFor('c'), match: this.matchFor('c'), role: 'take' })));
       } }, 'Hint'),
       this.undoButton(),
     ].filter(Boolean));

@@ -4,6 +4,7 @@ import { createEngine, mainEngine } from './engine.js';
 import { BoardView } from './board.js';
 import { Replay, stepsFor } from './replay.js';
 import { $, h, classify, movesTable, cubeTable, summaryCard, fmtEq } from './ui.js';
+import { explainBlock, checkerPrompt, cubePrompt } from './explain.js';
 
 // ---------- parsing ----------
 // Understands logs like:
@@ -294,13 +295,17 @@ export class Review {
       const best = d.moves && d.moves.length ? { steps: stepsFor(d.board, d.dice, d.moves[0].move), text: d.moves[0].move } : null;
       this.replay.start({ board: d.board, dice: d.dice, side, yours: { steps: d.steps, text: d.text, label: d.who }, best });
       if (d.moves) detail.append(h('p', { class: 'small' }, `${d.who} to play ${d.dice[0]}-${d.dice[1]}. Looping: move played, then GNUbg's best (blue). Tap the board to stop.`),
-        movesTable(d.moves, { yourKey: d.key, limit: 6, onPick: () => {} }));
+        movesTable(d.moves, { yourKey: d.key, limit: 6, onPick: () => {} }),
+        explainBlock(() => checkerPrompt({ board: d.board, dice: d.dice, moves: d.moves, yourKey: d.key, cube: cubeFor(d.cube, d.who), match: d.match })));
     } else {
       const doubler = d.kind === 'cube' ? d.who : d.doubler;
       const viewBoard = doubler === this.bottom() ? d.board : BG.swap(d.board);
       const msg = d.kind === 'cube' ? `${d.who} ${d.doubled ? 'doubles' : 'does not double'}` : `${d.who} ${d.taken ? 'takes' : 'passes'}`;
       this.view.render({ board: viewBoard, cube: this.cubeView(d), banner: { text: msg } });
-      if (d.cubeA) detail.append(cubeTable(d.cubeA, `Equities from ${doubler}'s side (the doubler).`));
+      if (d.cubeA) detail.append(cubeTable(d.cubeA, `Equities from ${doubler}'s side (the doubler).`),
+        explainBlock(() => cubePrompt({ board: d.board, cube: d.cubeA, cubeState: cubeFor(d.cube, doubler),
+          match: d.match && (d.kind === 'cube' ? d.match : { ...d.match, me: d.match.opp, opp: d.match.me }),
+          question: d.kind === 'cube' ? `X ${d.doubled ? 'doubled' : 'did not double'}. Explain GNUbg's verdict.` : `O ${d.taken ? 'took' : 'passed'}. Explain GNUbg's verdict on the take.` })));
     }
   }
 }
