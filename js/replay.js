@@ -33,11 +33,21 @@ export class Replay {
       if (!alive()) break;
       await sleep(1300);
       if (!same && alive()) {
-        await this.play(spec, side, spec.best.steps, true, `Best: ${spec.best.text}`, alive);
+        await this.play(spec, side, spec.best.steps, true, `${spec.best.label || 'Best'}: ${spec.best.text}`, alive);
         if (!alive()) break;
         await sleep(1600);
       }
     }
+  }
+
+  // Animate one move once (no loop). Resolves true if it finished, false if stopped.
+  async once(spec) {
+    const tok = ++this.token;
+    this.running = true;
+    const alive = () => tok === this.token;
+    await this.play(spec, spec.side || 'me', spec.yours.steps, false, `${spec.yours.label || 'You'}: ${spec.yours.text}`, alive);
+    if (alive()) this.running = false;
+    return alive();
   }
 
   result(board, steps) { let b = board; for (const st of steps) b = BG.applyStep(b, st); return b; }

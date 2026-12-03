@@ -2,6 +2,7 @@
 // to Claude (Anthropic API) using the user's own API key, stored only in this browser.
 import * as BG from './bg.js';
 import { h } from './ui.js';
+import { analysisName } from './engines.js';
 
 const KEY = 'bgtrainer.ai';
 export const MODELS = [
@@ -97,11 +98,11 @@ export function checkerPrompt(ctx) {
     cubeText(ctx.cube, ctx.match),
     `Roll: ${ctx.dice[0]}-${ctx.dice[1]}.`,
     '',
-    `GNU Backgammon's ranking (${ctx.moves.length} legal moves):`,
+    `${analysisName()}'s ranking (${ctx.moves.length} legal moves):`,
     ...lines,
     '',
     yours && yours.rank > 1
-      ? `Explain why GNUbg prefers ${ctx.moves[0].move} over the player's ${yours.move}, and what the player's move gives up.`
+      ? `Explain why the engine prefers ${ctx.moves[0].move} over the player's ${yours.move}, and what the player's move gives up.`
       : `Explain why ${ctx.moves[0].move} is the best play and what makes the main alternatives worse.`,
   ].join('\n');
 }
@@ -114,19 +115,19 @@ export function cubePrompt(ctx) {
     cubeText(ctx.cubeState, ctx.match),
     'X is on roll and considering doubling (before rolling).',
     '',
-    'GNU Backgammon cube analysis (cubeful equities from X\'s side, per unit of the current cube):',
+    `${analysisName()} cube analysis (cubeful equities from X's side, per unit of the current cube):`,
     `No double ${c.nd.toFixed(3)}; Double/take ${c.dt.toFixed(3)}; Double/pass ${c.dp.toFixed(3)}. Proper action: ${c.proper}.`,
     c.probs ? `Cubeless chances: X wins ${pct(c.probs[0])} (gammons ${pct(c.probs[1])}, backgammons ${pct(c.probs[2])}); O wins ${pct(c.probs[3])} (gammons ${pct(c.probs[4])}).` : '',
     '',
     ctx.question || (ctx.role === 'take'
-      ? 'The player is O, deciding whether to take or pass. Explain GNUbg\'s verdict for O.'
-      : 'Explain GNUbg\'s verdict on whether X should double, and whether O should take.'),
+      ? 'The player is O, deciding whether to take or pass. Explain the engine\'s verdict for O.'
+      : 'Explain the engine\'s verdict on whether X should double, and whether O should take.'),
   ].filter(Boolean).join('\n');
 }
 
-const SYSTEM = `You are a friendly backgammon coach helping an improving adult player understand GNU Backgammon's analysis.
+const SYSTEM = `You are a friendly backgammon coach helping an improving adult player understand a backgammon engine's analysis (GNU Backgammon or Open Sage).
 Rules:
-- GNUbg's ranking and numbers are correct. Never contradict them or rank the moves differently.
+- The engine's ranking and numbers are correct. Never contradict them or rank the moves differently.
 - Base every claim on the data given (points made, blots, shots out of 36, pip counts, win and gammon chances). Do not invent tactics you cannot see in the data.
 - Name the general principle at work (for example: escaping back checkers, building a prime, safety vs. builders, slotting, racing lead, gammon chances, take points).
 - Use the player's point numbers as given. Write in plain language, 120 to 180 words, no headings, at most one short list.
@@ -178,7 +179,7 @@ export function explainButton(getPrompt, out) {
       const text = await askClaude(prompt);
       box.innerHTML = '';
       for (const para of text.split(/\n{2,}/)) box.append(h('p', {}, para));
-      box.append(h('p', { class: 'small' }, 'Explanation written by Claude from GNUbg\'s numbers. GNUbg\'s ranking is the authority; the wording can be imperfect.'));
+      box.append(h('p', { class: 'small' }, `Explanation written by Claude from ${analysisName()}'s numbers. The engine's ranking is the authority; the wording can be imperfect.`));
     } catch (e) {
       box.innerHTML = '';
       box.append(h('p', {}, '⚠ ' + e.message));
@@ -199,7 +200,7 @@ export function aiSettingsCard() {
   const save = () => { saveAiSettings({ key: keyIn.value.trim(), model: model.value }); status.textContent = keyIn.value.trim() ? 'Saved in this browser.' : 'No key saved.'; };
   return h('div', { class: 'card' },
     h('h3', {}, 'AI explanations (optional)'),
-    h('p', { class: 'small' }, 'Adds an "Explain" button next to GNUbg\'s answers. It sends the position and GNUbg\'s numbers to Claude using your own Anthropic API key, so usage is billed to your account. The key is stored only in this browser and sent only to Anthropic.'),
+    h('p', { class: 'small' }, 'Adds an "Explain" button next to the engine\'s answers. It sends the position and the engine\'s numbers to Claude using your own Anthropic API key, so usage is billed to your account. The key is stored only in this browser and sent only to Anthropic.'),
     h('p', { class: 'small' }, 'Get a key at ', h('a', { href: 'https://console.anthropic.com/settings/keys', target: '_blank', rel: 'noopener' }, 'console.anthropic.com'), '. Setting a monthly spend limit there is a good idea.'),
     h('label', {}, 'API key', keyIn),
     h('label', {}, 'Model', model),

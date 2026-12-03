@@ -11,6 +11,13 @@ A personal backgammon training site that runs entirely in the browser. No server
 - **Play**: money games against GNUbg at four strength levels, with an optional doubling cube, hints, and move grading.
 - **Stats**: error rate, decision breakdown, trend chart, and a list of mistakes you can retry. Stored in your browser only.
 
+## Engines
+
+- **GNU Backgammon**: compiled to WebAssembly from Theodore Hwa's [gnubg-web](https://github.com/hwatheod/gnubg-web) (GPL v3).
+- **Open Sage** by Mark Higgins: built from the official source, [markbgsage/bgsage](https://github.com/markbgsage/bgsage) tag v2.1.20261122, used unchanged (MPL 2.0, see `engine/sage/LICENSE-OpenSage.txt`). `engine/sage/src/sage_api.cpp` is this site's small API on top of it; `tools/build-sage.sh` rebuilds `sage.js`/`sage.wasm` and packs the production ("stage11") networks and bearoff database into `weights.bin` (13 MB, loaded only when Open Sage is first used).
+
+Choose the analysis engine in any mode's settings; in Play the opponent can be either engine or a random pick every move; the Watch tab plays them against each other.
+
 ## How it works
 
 The engine is [GNU Backgammon](https://www.gnu.org/software/gnubg/) compiled to WebAssembly from Theodore Hwa's [gnubg-web](https://github.com/hwatheod/gnubg-web) port. It runs in a Web Worker and is driven through GNUbg's own command language (`set board`, `set dice`, `hint`). The rest of the site is plain HTML, CSS, and JavaScript modules with no build step:

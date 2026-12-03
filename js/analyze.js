@@ -1,6 +1,6 @@
 // analyze.js — position editor + engine analysis.
 import * as BG from './bg.js';
-import { analyzeMoves, analyzeCube } from './engine.js';
+import { analyzeMoves, analyzeCube, analysisName } from './engines.js';
 import { BoardView } from './board.js';
 import { $, h, movesTable, cubeTable } from './ui.js';
 import { explainBlock, checkerPrompt, cubePrompt } from './explain.js';

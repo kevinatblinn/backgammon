@@ -135,7 +135,7 @@ export function summaryCard(title, decisions) {
       h('td', { class: 'num' }, count('checker', k)), h('td', { class: 'num' }, count('cube', k)), h('td', { class: 'num' }, h('b', {}, count(null, k)))));
   }
   card.append(
-    h('div', { class: 'rating' }, h('span', { class: 'small' }, 'GNUbg rating'), h('b', {}, gnubgRating(rate))),
+    h('div', { class: 'rating' }, h('span', { class: 'small' }, 'Rating (GNUbg scale)'), h('b', {}, gnubgRating(rate))),
     h('table', { class: 'moves summary-table' },
       h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', { class: 'num' }, 'Checker'), h('th', { class: 'num' }, 'Cube'), h('th', { class: 'num' }, 'Total'))),
       tbody),

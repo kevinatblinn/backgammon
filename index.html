@@ -23,6 +23,7 @@
     <button data-tab="analyze">Analyze</button>
     <button data-tab="play">Play</button>
     <button data-tab="review">Review</button>
+    <button data-tab="watch">Watch</button>
     <button data-tab="stats">Stats</button>
   </nav>
   <div id="engine-status" class="engine-status" title="Loading engine…"><span class="dot-status"></span><span class="es-text">Loading engine…</span></div>
@@ -55,6 +56,8 @@
             <option value="classic" selected>Classic</option>
             <option value="master">Master (anything goes)</option>
           </select></label>
+<label>Engine
+          <select class="engine-pref"><option value="gnubg">GNU Backgammon</option><option value="sage">Open Sage</option></select></label>
         <label>Analysis depth
           <select id="t-ply">
             <option value="1">Fast (1-ply)</option>
@@ -103,6 +106,8 @@
             <option value="4:me">4 – mine</option><option value="4:opp">4 – theirs</option>
             <option value="8:me">8 – mine</option><option value="8:opp">8 – theirs</option>
           </select></label>
+<label>Engine
+          <select class="engine-pref"><option value="gnubg">GNU Backgammon</option><option value="sage">Open Sage</option></select></label>
         <label>Depth
           <select id="a-ply"><option value="0">0-ply</option><option value="1">1-ply</option><option value="2" selected>2-ply</option><option value="3">3-ply</option></select></label>
       </div>
@@ -127,6 +132,14 @@
     <aside class="panel">
       <details class="settings">
         <summary>Game settings</summary>
+        <label>Opponent
+          <select id="p-engine">
+            <option value="gnubg">GNU Backgammon</option>
+            <option value="sage">Open Sage</option>
+            <option value="random">Surprise me (random engine every move)</option>
+          </select></label>
+        <label>Hints and grading by
+          <select class="engine-pref"><option value="gnubg">GNU Backgammon</option><option value="sage">Open Sage</option></select></label>
         <label>Opponent strength
           <select id="p-level">
             <option value="beginner">Beginner</option>
@@ -171,6 +184,8 @@
         <div class="row">
           <label>Depth
             <select id="r-ply"><option value="1">1-ply (fast)</option><option value="2" selected>2-ply</option><option value="3">3-ply (slow)</option></select></label>
+<label>Engine
+          <select class="engine-pref"><option value="gnubg">GNU Backgammon</option><option value="sage">Open Sage</option></select></label>
           <label id="r-bottom-row" hidden>Show at the bottom
             <select id="r-bottom"></select></label>
         </div>
@@ -187,6 +202,39 @@
     </aside>
   </section>
 
+  <!-- WATCH -->
+  <section id="tab-watch" class="tab">
+    <div class="board-wrap" id="watch-board"></div>
+    <div class="splitter" title="Drag to resize the board (double-tap to reset)"><span></span></div>
+    <aside class="panel">
+      <details class="settings" open>
+        <summary>Watch settings</summary>
+        <div class="row">
+          <label>Bottom (white)
+            <select id="w-a"><option value="gnubg">GNU Backgammon</option><option value="sage" >Open Sage</option><option value="random">Random each move</option></select></label>
+          <label>Top (black)
+            <select id="w-b"><option value="gnubg">GNU Backgammon</option><option value="sage" selected>Open Sage</option><option value="random">Random each move</option></select></label>
+        </div>
+        <div class="row">
+          <label>Strength
+            <select id="w-ply"><option value="0">Quick (static)</option><option value="1" selected>Strong (1 ply ahead)</option><option value="2">Very strong (2 ply ahead)</option></select></label>
+          <label>Speed
+            <select id="w-speed"><option value="2600">Slow</option><option value="1300" selected>Normal</option><option value="450">Fast</option></select></label>
+        </div>
+        <label class="check"><input type="checkbox" id="w-compare" checked> Ask the other engine about every move (shows disagreements)</label>
+        <label class="check"><input type="checkbox" id="w-cube" checked> Use the doubling cube</label>
+        <label class="check"><input type="checkbox" id="w-pause" checked> Pause when the engines disagree</label>
+      </details>
+      <div class="score" id="w-score"></div>
+      <div class="actionbar">
+        <div class="prompt" id="w-prompt">Press Start to watch the engines play.</div>
+        <div class="buttons" id="w-buttons"></div>
+      </div>
+      <div id="w-detail"></div>
+      <ol class="log" id="w-log"></ol>
+    </aside>
+  </section>
+
   <!-- STATS -->
   <section id="tab-stats" class="tab">
     <div class="stats-wrap" id="stats"></div>
@@ -194,9 +242,10 @@
 </main>
 
 <footer>
-  Analysis by <a href="https://www.gnu.org/software/gnubg/">GNU Backgammon</a>, compiled to WebAssembly from
-  <a href="https://github.com/hwatheod/gnubg-web">gnubg-web</a> by Theodore Hwa. Everything runs in your browser; your stats stay on this device.
-  Free software under the <a href="LICENSE">GNU GPL v3</a>.
+  Analysis by <a href="https://www.gnu.org/software/gnubg/">GNU Backgammon</a> (compiled to WebAssembly from
+  <a href="https://github.com/hwatheod/gnubg-web">gnubg-web</a> by Theodore Hwa; <a href="LICENSE">GNU GPL v3</a>) and
+  <a href="https://github.com/markbgsage/bgsage">Open Sage</a> by Mark Higgins (built from its source; <a href="engine/sage/LICENSE-OpenSage.txt">Mozilla Public License 2.0</a>).
+  Everything runs in your browser; your stats stay on this device.
 </footer>
 
 <script type="module" src="js/main.js"></script>

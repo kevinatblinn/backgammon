@@ -1,6 +1,7 @@
 // review.js — paste a game record, replay it, and have GNUbg grade both players.
 import * as BG from './bg.js';
 import { createEngine, mainEngine } from './engine.js';
+import { analysisEngineId, sageEngine, analysisName } from './engines.js';
 import { BoardView } from './board.js';
 import { Replay, stepsFor } from './replay.js';
 import { $, h, classify, movesTable, cubeTable, summaryCard, fmtEq } from './ui.js';
@@ -134,7 +135,7 @@ function cubeFor(c, who) {
 }
 
 export async function analyzeGame(game, plies, onProgress) {
-  const engine = game.length ? createEngine(game.length) : mainEngine;
+  const engine = analysisEngineId() === 'sage' ? sageEngine : game.length ? createEngine(game.length) : mainEngine;
   try {
     const todo = game.decisions;
     for (let i = 0; i < todo.length; i++) {
@@ -168,7 +169,7 @@ export async function analyzeGame(game, plies, onProgress) {
     }
     onProgress && onProgress(todo.length, todo.length);
   } finally {
-    if (engine !== mainEngine) engine.terminate();
+    if (engine !== mainEngine && engine !== sageEngine) engine.terminate();
   }
   return game;
 }
@@ -294,7 +295,7 @@ export class Review {
     if (d.kind === 'move') {
       const best = d.moves && d.moves.length ? { steps: stepsFor(d.board, d.dice, d.moves[0].move), text: d.moves[0].move } : null;
       this.replay.start({ board: d.board, dice: d.dice, side, yours: { steps: d.steps, text: d.text, label: d.who }, best });
-      if (d.moves) detail.append(h('p', { class: 'small' }, `${d.who} to play ${d.dice[0]}-${d.dice[1]}. Looping: move played, then GNUbg's best (blue). Tap the board to stop.`),
+      if (d.moves) detail.append(h('p', { class: 'small' }, `${d.who} to play ${d.dice[0]}-${d.dice[1]}. Looping: move played, then ${analysisName()}'s best (blue). Tap the board to stop.`),
         movesTable(d.moves, { yourKey: d.key, limit: 6, onPick: () => {} }),
         explainBlock(() => checkerPrompt({ board: d.board, dice: d.dice, moves: d.moves, yourKey: d.key, cube: cubeFor(d.cube, d.who), match: d.match })));
     } else {
@@ -305,7 +306,7 @@ export class Review {
       if (d.cubeA) detail.append(cubeTable(d.cubeA, `Equities from ${doubler}'s side (the doubler).`),
         explainBlock(() => cubePrompt({ board: d.board, cube: d.cubeA, cubeState: cubeFor(d.cube, doubler),
           match: d.match && (d.kind === 'cube' ? d.match : { ...d.match, me: d.match.opp, opp: d.match.me }),
-          question: d.kind === 'cube' ? `X ${d.doubled ? 'doubled' : 'did not double'}. Explain GNUbg's verdict.` : `O ${d.taken ? 'took' : 'passed'}. Explain GNUbg's verdict on the take.` })));
+          question: d.kind === 'cube' ? `X ${d.doubled ? 'doubled' : 'did not double'}. Explain the engine's verdict.` : `O ${d.taken ? 'took' : 'passed'}. Explain the engine's verdict on the take.` })));
     }
   }
 }

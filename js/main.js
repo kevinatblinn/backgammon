@@ -4,6 +4,8 @@ import { Trainer } from './trainer.js';
 import { Analyzer } from './analyze.js';
 import { Play } from './play.js';
 import { Review } from './review.js';
+import { Watch } from './watch.js';
+import { sageEngine, onSageStatus } from './sage.js';
 import { $, h, loadStats, resetStats, classify, prefs, setPref } from './ui.js';
 import { aiSettingsCard } from './explain.js';
 
@@ -28,6 +30,7 @@ function showTab(name) {
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.id === 'tab-' + name));
   if (name === 'stats') renderStats();
+  if (name !== 'watch' && typeof watch !== 'undefined') watch.pause();
   if (name === 'train' && !trainerStarted) { trainerStarted = true; engineReady.then(() => trainer.next()); }
   history.replaceState(null, '', '#' + name);
 }
@@ -40,13 +43,32 @@ trainer = new Trainer((board, dice) => { analyzer.load(board, dice); showTab('an
 analyzer = new Analyzer((board, dice, cube) => { showTab('play'); play.newGame({ board, dice, cube }); });
 play = new Play();
 const review = new Review();
-window.bgApp = { trainer, analyzer, play, review }; // handy for debugging in the console
+const watch = new Watch();
+window.bgApp = { trainer, analyzer, play, review, watch }; // handy for debugging in the console
 
 engineReady.then(() => {
   const s = $('#engine-status');
   s.querySelector('.es-text').textContent = 'GNUbg engine ready';
   s.title = 'GNUbg engine ready';
   s.classList.add('ready');
+});
+
+// analysis engine (shared by Train, Analyze, Review and Play's hints)
+document.querySelectorAll('.engine-pref').forEach(sel => {
+  sel.value = prefs().engine === 'sage' ? 'sage' : 'gnubg';
+  sel.addEventListener('change', () => {
+    setPref('engine', sel.value);
+    document.querySelectorAll('.engine-pref').forEach(o => (o.value = sel.value));
+    if (sel.value === 'sage') sageEngine.ready().catch(() => {});
+  });
+});
+if (prefs().engine === 'sage') sageEngine.ready().catch(() => {});
+$('#p-engine')?.addEventListener('change', e => { if (e.target.value !== 'gnubg') sageEngine.ready().catch(() => {}); });
+onSageStatus(st => {
+  const s = $('#engine-status');
+  const txt = { loading: 'Loading Open Sage (13 MB, first time only)…', ready: 'GNUbg + Open Sage ready', failed: 'Open Sage could not load' }[st];
+  s.querySelector('.es-text').textContent = txt; s.title = txt;
+  s.classList.toggle('ready', st === 'ready');
 });
 
 // one-tap moves preference (shared by Train and Play)
@@ -139,7 +161,7 @@ function renderStats() {
 }
 
 const start = (location.hash || '#train').slice(1);
-showTab(['train', 'analyze', 'play', 'review', 'stats'].includes(start) ? start : 'train');
+showTab(['train', 'analyze', 'play', 'review', 'watch', 'stats'].includes(start) ? start : 'train');
 
 // ---------- draggable divider between board and side panel ----------
 const SPLIT_KEY = 'bgtrainer.boardWidth';
@@ -180,5 +202,5 @@ document.querySelectorAll('.splitter').forEach(sp => {
 
 window.addEventListener('hashchange', () => {
   const t = location.hash.slice(1);
-  if (['train', 'analyze', 'play', 'review', 'stats'].includes(t)) showTab(t);
+  if (['train', 'analyze', 'play', 'review', 'watch', 'stats'].includes(t)) showTab(t);
 });

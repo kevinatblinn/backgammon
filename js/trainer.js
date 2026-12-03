@@ -1,6 +1,6 @@
 // trainer.js — checker-play and cube-decision drills.
 import * as BG from './bg.js';
-import { analyzeMoves, analyzeCube } from './engine.js';
+import { analyzeMoves, analyzeCube, analysisName } from './engines.js';
 import { BoardView } from './board.js';
 import { MoveInput } from './input.js';
 import { $, h, classify, movesTable, cubeTable, fmtEq, recordDecision, loadStats, prefs } from './ui.js';
@@ -222,7 +222,7 @@ export class Trainer {
     const first = this.firstLoss || 0;
     let verdict;
     if (foundBest && this.attempts === 1) {
-      verdict = h('div', { class: 'verdict best' }, h('b', {}, 'Best move'), 'That is GNUbg\'s top choice.');
+      verdict = h('div', { class: 'verdict best' }, h('b', {}, 'Best move'), `That is ${analysisName()}'s top choice.`);
     } else if (foundBest) {
       const c = classify(first);
       verdict = h('div', { class: 'verdict good' }, h('b', {}, `Found it on try ${this.attempts}`),
@@ -312,7 +312,7 @@ export class Trainer {
       h('div', { class: 'verdict ' + cls.id }, h('b', {}, cls.label), loss > 0.0005 ? `Correct: ${right}. You lost ${loss.toFixed(3)}.` : `${right} is correct.`),
       cubeTable(c, sc === 'take' ? 'Equities are from the doubler\'s side (lower is better for you as taker).' : null),
       explainBlock(() => cubePrompt({ board: sc === 'take' ? BG.swap(this.state.board) : this.state.board, cube: c, role: sc === 'take' ? 'take' : 'double',
-        question: sc === 'take' ? `The player is O and chose to ${yourText.toLowerCase()}. Explain GNUbg's verdict for O.` : `The player is X and chose: ${yourText}. Explain GNUbg's verdict.` })));
+        question: sc === 'take' ? `The player is O and chose to ${yourText.toLowerCase()}. Explain the engine's verdict for O.` : `The player is X and chose: ${yourText}. Explain the engine's verdict.` })));
     this.setButtons([
       h('button', { class: 'primary', onclick: () => this.next() }, 'Next position'),
       h('button', { onclick: () => this.onOpenAnalyzer(sc === 'take' ? BG.swap(this.state.board) : this.state.board, null) }, 'Open in analyzer'),
