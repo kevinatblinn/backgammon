@@ -238,16 +238,17 @@ export class Play {
     this.input = null; this.preview = null; this.hint = null;
     const canDouble = this.mayDouble('h');
     if (!canDouble && $('#p-autoroll').checked) return this.humanMove(this.roll(), gen);
-    // In a race or bear-off, offer to roll and let the engine play it in one tap
-    // (not needed when "Auto" is already on: Roll then auto-plays anyway).
-    const rollAuto = autoEligible(this.boardFor('h')) && !$('#p-auto').checked;
+    // In a race or bear-off, offer Auto: roll and let the engine play it in one tap.
+    // Roll on this screen always means "I'll move myself" (the auto-play setting only
+    // applies when the roll screen is skipped).
+    const rollAuto = autoEligible(this.boardFor('h'));
     // grade the double / no-double decision in the background
     this.cubeCheck = canDouble && this.grading() ? this.coach().analyzeCube(this.boardFor('h'), this.opts('h', { plies: 2 })) : null;
     this.draw({});
     this.prompt('Your turn.');
     this.buttons([
-      h('button', { class: 'primary', onclick: () => { this.gradeNoDouble(); this.humanMove(this.roll(), gen); } }, 'Roll'),
-      rollAuto ? h('button', { title: 'Roll, then let the engine play the move', onclick: () => { this.gradeNoDouble(); this.humanMove(this.roll(), gen, { auto: true }); } }, 'Roll & Auto') : null,
+      h('button', { class: 'primary', onclick: () => { this.gradeNoDouble(); this.humanMove(this.roll(), gen, { manual: true }); } }, 'Roll'),
+      rollAuto ? h('button', { title: 'Roll, then let the engine play the move', onclick: () => { this.gradeNoDouble(); this.humanMove(this.roll(), gen, { auto: true }); } }, 'Auto') : null,
       canDouble ? h('button', { onclick: () => this.humanDouble(gen) }, `Double to ${this.cube.value * 2}`) : null,
       this.undoButton(),
     ].filter(Boolean));
@@ -290,7 +291,7 @@ export class Play {
     }));
   }
 
-  async humanMove(dice, gen, { auto = false, opening = false } = {}) {
+  async humanMove(dice, gen, { auto = false, manual = false, opening = false } = {}) {
     if (gen !== this.gen) return;
     this.beginTurn();
     const snap = this.snaps[this.snaps.length - 1];
@@ -314,7 +315,7 @@ export class Play {
       return this.compTurn(gen);
     }
     const eligible = autoEligible(board);
-    if (eligible && (auto || $('#p-auto').checked)) return this.autoMove(gen);
+    if (eligible && (auto || (!manual && $('#p-auto').checked))) return this.autoMove(gen);
     this.analysisP = this.grading() ? this.coach().analyzeMoves(board, dice, this.opts('h', { plies: 2 })) : null;
     this.input.autoSelect();
     this.prompt(`You rolled ${dice[0]}-${dice[1]}.`);
