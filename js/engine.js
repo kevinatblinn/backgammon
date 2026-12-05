@@ -1,5 +1,5 @@
 // engine.js — promise API over the GNUbg web worker.
-import { positionId, applyNotation, key } from './bg.js';
+import { positionId, applyNotation, key, swap } from './bg.js';
 
 // One engine = one Web Worker running GNUbg. `match` = match length (0 = money).
 export function createEngine(match = 0) {
@@ -121,4 +121,38 @@ async function analyzeCubeWith(run, board, { plies = 2, cube, match } = {}) {
   res.shouldDouble = /^(Re)?[Dd]ouble/.test(proper);
   res.shouldTake = res.dt != null && res.dp != null ? res.dt <= res.dp : /take|beaver/i.test(proper);
   return res;
+}
+
+// ---------- luck ----------
+// Luck of a roll, GNUbg-style: equity after the best play with the roll you got,
+// minus the average over all 36 rolls (30 for the opening roll, which can't be a double).
+// Money-game cubeless equity at 0-ply, on the shared money worker, so it is safe in any
+// match state (including the Crawford game) and costs only one quick worker call per roll.
+const cubeless = p => p ? (2 * p[0] - 1) + (p[1] - p[4]) + (p[2] - p[5]) : null;
+const ROLLS = [];
+for (let a = 1; a <= 6; a++) for (let b = a; b <= 6; b++) ROLLS.push([a, b]);
+
+export async function rollLuck(board, dice, { opening = false } = {}) {
+  const rolls = ROLLS.filter(([a, b]) => !(opening && a === b));
+  const cmds = ['set evaluation chequerplay evaluation plies 0', 'set turn somebody',
+    'set board ' + positionId(swap(board)), 'set cube centre', 'set cube value 1', 'eval',
+    'set board ' + positionId(board)];
+  for (const [a, b] of rolls) cmds.push(`set dice ${a} ${b}`, 'hint 1');
+  const r = await main.run(cmds);
+  // eval of the unchanged position with the opponent on roll (used when a roll has no legal move)
+  const st = (r[5] || '').match(/static:\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([+-]?\d+\.\d+)/);
+  const stay = st ? -+st[6] : null;
+  const out = r.slice(-2 * rolls.length);
+  let sum = 0, wsum = 0, mine = null;
+  rolls.forEach(([a, b], i) => {
+    const m = parseMoves(out[2 * i + 1] || '', board)[0];
+    const eq = m ? cubeless(m.probs) : stay;
+    if (eq == null) return;
+    const w = a === b ? 1 : 2;
+    sum += w * eq; wsum += w;
+    const [x, y] = dice[0] <= dice[1] ? dice : [dice[1], dice[0]];
+    if (a === x && b === y) mine = eq;
+  });
+  if (mine == null || !wsum) return null;
+  return mine - sum / wsum;
 }

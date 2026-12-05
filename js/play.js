@@ -1,6 +1,6 @@
 // play.js — money games and matches against GNUbg, Open Sage, or both at random.
 import * as BG from './bg.js';
-import { createEngine, mainEngine } from './engine.js';
+import { createEngine, mainEngine, rollLuck } from './engine.js';
 import { sageEngine, analysisEngineId } from './engines.js';
 import { BoardView } from './board.js';
 import { MoveInput } from './input.js';
@@ -139,7 +139,7 @@ export class Play {
     this.buttons([]);
     await sleep(1100);
     if (gen !== this.gen) return;
-    if (a > b) this.humanMove([a, b], gen); else this.compMove([a, b], gen);
+    if (a > b) this.humanMove([a, b], gen, { opening: true }); else this.compMove([a, b], gen, true);
   }
 
   // ---------- human ----------
@@ -213,8 +213,10 @@ export class Play {
     this.matchDecisions.push(d);
   }
   // Record a roll for the dice statistics in the summary (taken-back rolls are dropped later).
-  noteRoll(who, dice) {
-    const r = { who, dice, id: this.curId, blocked: false };
+  noteRoll(who, dice, board, opening = false) {
+    const r = { who, dice, id: this.curId, blocked: false, luck: null };
+    // luck is worked out in the background; the summary waits for it
+    this.track(rollLuck(board, dice, { opening }).then(l => { r.luck = l; }));
     this.gameRolls.push(r);
     this.matchRolls.push(r);
     return r;
@@ -240,11 +242,11 @@ export class Play {
     }));
   }
 
-  async humanMove(dice, gen, { auto = false } = {}) {
+  async humanMove(dice, gen, { auto = false, opening = false } = {}) {
     if (gen !== this.gen) return;
     this.beginTurn();
     const snap = this.snaps[this.snaps.length - 1];
-    const roll = snap.dice ? null : this.noteRoll('h', dice); // a retry after Undo reuses the same roll
+    const roll = snap.dice ? null : this.noteRoll('h', dice, this.boardFor('h'), opening); // a retry after Undo reuses the same roll
     snap.dice = dice;
     this.setTurn('h');
     this.dice = dice;
@@ -548,7 +550,7 @@ export class Play {
     ].filter(Boolean));
   }
 
-  async compMove(dice, gen) {
+  async compMove(dice, gen, opening = false) {
     if (gen !== this.gen) return;
     this.buttons([]);
     this.prompt(`${this.botLabel()} rolled ${dice[0]}-${dice[1]}…`);
@@ -556,7 +558,7 @@ export class Play {
     const lv = this.level();
     const board = this.boardFor('c');
     const bot = this.pickBot();
-    const roll = this.noteRoll('c', dice);
+    const roll = this.noteRoll('c', dice, board, opening);
     let moves;
     try { [moves] = await Promise.all([bot.e.analyzeMoves(board, dice, this.opts('c', { plies: lv.plies })), sleep(700)]); }
     catch (e) { // e.g. Open Sage failed to download: fall back to GNUbg for this move

@@ -117,6 +117,15 @@ export function gnubgRating(errPerDecision) {
 }
 
 // decisions: [{ type: 'checker'|'cube', loss }]
+// Plain-language luck rating from average luck per roll.
+export function luckRating(x) {
+  if (x > 0.10) return 'Very lucky';
+  if (x > 0.04) return 'Lucky';
+  if (x >= -0.04) return 'Even';
+  if (x >= -0.10) return 'Unlucky';
+  return 'Very unlucky';
+}
+
 // Dice statistics for a game or match: rolls = [{ who: 'h'|'c', dice: [a, b], blocked }].
 export function rollStatsCard(title, rolls, oppName = 'Computer') {
   const card = h('div', { class: 'summary rolls' }, h('h3', {}, title));
@@ -127,7 +136,12 @@ export function rollStatsCard(title, rolls, oppName = 'Computer') {
     const pips = r.reduce((a, x) => a + (x.dice[0] === x.dice[1] ? 4 * x.dice[0] : x.dice[0] + x.dice[1]), 0);
     const faces = [0, 0, 0, 0, 0, 0];
     for (const x of r) { faces[x.dice[0] - 1]++; faces[x.dice[1] - 1]++; }
-    return { n: r.length, doubles, pips, faces, blocked: r.filter(x => x.blocked).length };
+    const lucky = r.filter(x => x.luck != null);
+    const luck = lucky.reduce((a, x) => a + x.luck, 0);
+    const best = lucky.reduce((m, x) => (!m || x.luck > m.luck ? x : m), null);
+    const worst = lucky.reduce((m, x) => (!m || x.luck < m.luck ? x : m), null);
+    return { n: r.length, doubles, pips, faces, blocked: r.filter(x => x.blocked).length,
+      luck, luckN: lucky.length, best, worst };
   };
   const me = side('h'), op = side('c');
   const pct = (a, b) => (b ? Math.round(100 * a / b) : 0) + '%';
@@ -135,10 +149,23 @@ export function rollStatsCard(title, rolls, oppName = 'Computer') {
   const row = (label, f, note) => h('tr', {}, h('td', {}, label, note ? h('span', { class: 'small' }, ' ' + note) : null),
     h('td', { class: 'num' }, f(me)), h('td', { class: 'num' }, f(op)));
   const pipDiff = me.pips - op.pips;
+  const sgn = x => (x >= 0.0005 ? '+' : x <= -0.0005 ? '−' : '') + Math.abs(x).toFixed(3);
+  const perRoll = s => (s.luckN ? s.luck / s.luckN : null);
+  const roll = x => x ? `${x.dice[0]}-${x.dice[1]} (${sgn(x.luck)})` : '—';
+  const hasLuck = me.luckN + op.luckN > 0;
+  const luckRows = hasLuck ? [
+    row('Luck, total', s => (s.luckN ? sgn(s.luck) : '—')),
+    row('Luck per roll', s => (s.luckN ? sgn(perRoll(s)) : '—')),
+    row('Luck rating', s => (s.luckN ? luckRating(perRoll(s)) : '—')),
+    row('Luckiest roll', s => roll(s.best)),
+    row('Unluckiest roll', s => roll(s.worst)),
+  ] : [];
+  const net = me.luck - op.luck;
   card.append(
     h('table', { class: 'moves summary-table' },
       h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', { class: 'num' }, 'You'), h('th', { class: 'num' }, oppName))),
       h('tbody', {},
+        ...luckRows,
         row('Rolls', s => s.n),
         row('Doubles', s => `${s.doubles} (${pct(s.doubles, s.n)})`, 'exp. 17%'),
         row('Pips rolled', s => s.pips),
@@ -147,7 +174,10 @@ export function rollStatsCard(title, rolls, oppName = 'Computer') {
         ...[1, 2, 3, 4, 5, 6].map(f => row(`${f}s rolled`, s => `${s.faces[f - 1]} (${pct(s.faces[f - 1], 2 * s.n)})`)))),
     h('p', { class: 'small' }, (pipDiff === 0 ? 'You both rolled the same number of pips. '
       : `You rolled ${Math.abs(pipDiff)} pip${Math.abs(pipDiff) === 1 ? '' : 's'} ${pipDiff > 0 ? 'more' : 'fewer'} than ${oppName}. `)
-      + 'Doubles count four times; the opening roll counts for whoever played it.'));
+      + 'Doubles count four times; the opening roll counts for whoever played it.'),
+    hasLuck ? h('p', { class: 'small' }, (Math.abs(net) < 0.0005 ? 'Net luck: even. '
+      : `Net luck: ${net > 0 ? 'you were' : oppName + ' was'} ${Math.abs(net).toFixed(3)} luckier. `)
+      + 'Luck of a roll = equity after the best play with that roll, minus the average over all 36 rolls (GNUbg 0-ply, cubeless, per point of the cube). Positive is lucky.') : null);
   return card;
 }
 
