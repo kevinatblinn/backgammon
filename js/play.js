@@ -5,7 +5,7 @@ import { sageEngine, analysisEngineId } from './engines.js';
 import { BoardView } from './board.js';
 import { MoveInput } from './input.js';
 import { Replay, stepsFor } from './replay.js';
-import { $, h, classify, movesTable, loadStats, saveStats, prefs, summaryCard, gnubgRating } from './ui.js';
+import { $, h, classify, movesTable, loadStats, saveStats, prefs, summaryCard, rollStatsCard, gnubgRating } from './ui.js';
 import { explainBlock, checkerPrompt, cubePrompt } from './explain.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -105,8 +105,8 @@ export class Play {
       $('#p-log').innerHTML = '';
       if (want) this.log(`New ${want}-point match.`);
     }
-    if (!continuing) this.matchDecisions = [];
-    this.gameDecisions = [];
+    if (!continuing) { this.matchDecisions = []; this.matchRolls = []; }
+    this.gameDecisions = []; this.gameRolls = [];
     this.pendingGrades = [];
     this.snaps = []; this.inTurn = false; this.takebacks = 0; this.resignDeclined = 0;
     this.drawScore();
@@ -190,12 +190,16 @@ export class Play {
     this.input = null; this.preview = null; this.hint = null;
     const canDouble = this.mayDouble('h');
     if (!canDouble && $('#p-autoroll').checked) return this.humanMove([die(), die()], gen);
+    // In a race or bear-off, offer to roll and let the engine play it in one tap
+    // (not needed when "Auto" is already on: Roll then auto-plays anyway).
+    const rollAuto = autoEligible(this.boardFor('h')) && !$('#p-auto').checked;
     // grade the double / no-double decision in the background
     this.cubeCheck = canDouble && this.grading() ? this.coach().analyzeCube(this.boardFor('h'), this.opts('h', { plies: 2 })) : null;
     this.draw({});
     this.prompt('Your turn.');
     this.buttons([
       h('button', { class: 'primary', onclick: () => { this.gradeNoDouble(); this.humanMove([die(), die()], gen); } }, 'Roll'),
+      rollAuto ? h('button', { title: 'Roll, then let the engine play the move', onclick: () => { this.gradeNoDouble(); this.humanMove([die(), die()], gen, { auto: true }); } }, 'Roll & Auto') : null,
       canDouble ? h('button', { onclick: () => this.humanDouble(gen) }, `Double to ${this.cube.value * 2}`) : null,
       this.undoButton(),
     ].filter(Boolean));
@@ -208,6 +212,14 @@ export class Play {
     this.gameDecisions.push(d);
     this.matchDecisions.push(d);
   }
+  // Record a roll for the dice statistics in the summary (taken-back rolls are dropped later).
+  noteRoll(who, dice) {
+    const r = { who, dice, id: this.curId, blocked: false };
+    this.gameRolls.push(r);
+    this.matchRolls.push(r);
+    return r;
+  }
+  rollsOf(list) { return (list || []).filter(r => !this.voided.has(r.id)); }
   track(p) { this.pendingGrades.push(p.catch(() => {})); return p; }
 
   gradeNoDouble() {
@@ -228,10 +240,12 @@ export class Play {
     }));
   }
 
-  async humanMove(dice, gen) {
+  async humanMove(dice, gen, { auto = false } = {}) {
     if (gen !== this.gen) return;
     this.beginTurn();
-    this.snaps[this.snaps.length - 1].dice = dice;
+    const snap = this.snaps[this.snaps.length - 1];
+    const roll = snap.dice ? null : this.noteRoll('h', dice); // a retry after Undo reuses the same roll
+    snap.dice = dice;
     this.setTurn('h');
     this.dice = dice;
     this.preview = null; this.hint = null;
@@ -242,13 +256,14 @@ export class Play {
       this.draw({ dice, diceOwner: 'me' });
       this.prompt(`You rolled ${dice[0]}-${dice[1]}: no legal move.`);
       this.log(`You: ${dice[0]}-${dice[1]} — no move`, 'me');
+      if (roll) roll.blocked = true;
       this.buttons([]);
       this.input = null;
       await sleep(1400);
       return this.compTurn(gen);
     }
     const eligible = autoEligible(board);
-    if (eligible && $('#p-auto').checked) return this.autoMove(gen);
+    if (eligible && (auto || $('#p-auto').checked)) return this.autoMove(gen);
     this.analysisP = this.grading() ? this.coach().analyzeMoves(board, dice, this.opts('h', { plies: 2 })) : null;
     this.input.autoSelect();
     this.prompt(`You rolled ${dice[0]}-${dice[1]}.`);
@@ -541,6 +556,7 @@ export class Play {
     const lv = this.level();
     const board = this.boardFor('c');
     const bot = this.pickBot();
+    const roll = this.noteRoll('c', dice);
     let moves;
     try { [moves] = await Promise.all([bot.e.analyzeMoves(board, dice, this.opts('c', { plies: lv.plies })), sleep(700)]); }
     catch (e) { // e.g. Open Sage failed to download: fall back to GNUbg for this move
@@ -550,6 +566,7 @@ export class Play {
     if (gen !== this.gen) return;
     if (!moves.length) {
       this.log(`${bot.name}: ${dice[0]}-${dice[1]} — no move`);
+      roll.blocked = true;
       await sleep(600);
       return this.humanPreRoll(gen);
     }
@@ -619,14 +636,22 @@ export class Play {
     await Promise.all(this.pendingGrades || []);
     box.innerHTML = '';
     box.append(...keep);
+    const gameRolls = this.rollsOf(this.gameRolls), matchRolls = this.rollsOf(this.matchRolls);
+    const oneGameMatch = matchOver && matchRolls.length === gameRolls.length;
+    const them = this.botLabel();
     if (!this.grading() && !this.gameDecisions.length) {
       box.append(summaryCard('Game summary', []));
+      box.append(rollStatsCard(oneGameMatch ? 'Dice — match' : 'Dice — this game', gameRolls, them));
+      if (matchOver && !oneGameMatch) box.append(rollStatsCard(`Dice — ${this.match.length}-point match`, matchRolls, them));
       return;
     }
-    const oneGameMatch = matchOver && this.matchDecisions.length === this.gameDecisions.length;
     if (this.takebacks) box.append(h('p', { class: 'small' }, `You took back ${this.takebacks} move${this.takebacks > 1 ? 's' : ''} this game; taken-back moves aren't counted.`));
     box.append(summaryCard(oneGameMatch ? `Match summary (${this.match.length}-point match)` : 'Game summary', this.gameDecisions));
-    if (matchOver && !oneGameMatch) box.append(summaryCard(`Match summary (${this.match.length}-point match)`, this.matchDecisions));
+    box.append(rollStatsCard(oneGameMatch ? 'Dice — match' : 'Dice — this game', gameRolls, them));
+    if (matchOver && !oneGameMatch) {
+      box.append(summaryCard(`Match summary (${this.match.length}-point match)`, this.matchDecisions));
+      box.append(rollStatsCard(`Dice — ${this.match.length}-point match`, matchRolls, them));
+    }
     // keep a short history for the Stats page
     const list = matchOver ? this.matchDecisions : this.gameDecisions;
     if (list.length) {

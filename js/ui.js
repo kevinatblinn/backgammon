@@ -117,6 +117,40 @@ export function gnubgRating(errPerDecision) {
 }
 
 // decisions: [{ type: 'checker'|'cube', loss }]
+// Dice statistics for a game or match: rolls = [{ who: 'h'|'c', dice: [a, b], blocked }].
+export function rollStatsCard(title, rolls, oppName = 'Computer') {
+  const card = h('div', { class: 'summary rolls' }, h('h3', {}, title));
+  if (!rolls.length) { card.append(h('p', { class: 'small' }, 'No rolls yet.')); return card; }
+  const side = who => {
+    const r = rolls.filter(x => x.who === who);
+    const doubles = r.filter(x => x.dice[0] === x.dice[1]).length;
+    const pips = r.reduce((a, x) => a + (x.dice[0] === x.dice[1] ? 4 * x.dice[0] : x.dice[0] + x.dice[1]), 0);
+    const faces = [0, 0, 0, 0, 0, 0];
+    for (const x of r) { faces[x.dice[0] - 1]++; faces[x.dice[1] - 1]++; }
+    return { n: r.length, doubles, pips, faces, blocked: r.filter(x => x.blocked).length };
+  };
+  const me = side('h'), op = side('c');
+  const pct = (a, b) => (b ? Math.round(100 * a / b) : 0) + '%';
+  const avg = s => (s.n ? (s.pips / s.n).toFixed(2) : '—');
+  const row = (label, f, note) => h('tr', {}, h('td', {}, label, note ? h('span', { class: 'small' }, ' ' + note) : null),
+    h('td', { class: 'num' }, f(me)), h('td', { class: 'num' }, f(op)));
+  const pipDiff = me.pips - op.pips;
+  card.append(
+    h('table', { class: 'moves summary-table' },
+      h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', { class: 'num' }, 'You'), h('th', { class: 'num' }, oppName))),
+      h('tbody', {},
+        row('Rolls', s => s.n),
+        row('Doubles', s => `${s.doubles} (${pct(s.doubles, s.n)})`, 'exp. 17%'),
+        row('Pips rolled', s => s.pips),
+        row('Pips per roll', avg, 'exp. 8.17'),
+        row('No legal move', s => s.blocked),
+        ...[1, 2, 3, 4, 5, 6].map(f => row(`${f}s rolled`, s => `${s.faces[f - 1]} (${pct(s.faces[f - 1], 2 * s.n)})`)))),
+    h('p', { class: 'small' }, (pipDiff === 0 ? 'You both rolled the same number of pips. '
+      : `You rolled ${Math.abs(pipDiff)} pip${Math.abs(pipDiff) === 1 ? '' : 's'} ${pipDiff > 0 ? 'more' : 'fewer'} than ${oppName}. `)
+      + 'Doubles count four times; the opening roll counts for whoever played it.'));
+  return card;
+}
+
 export function summaryCard(title, decisions) {
   const order = ['best', 'good', 'doubtful', 'error', 'blunder'];
   const labels = { best: 'Best', good: 'Good', doubtful: 'Doubtful', error: 'Error', blunder: 'Blunder' };
