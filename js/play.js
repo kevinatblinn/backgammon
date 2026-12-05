@@ -88,10 +88,20 @@ export class Play {
   }
 
   // Start the next game, or a new match/session if the setting changed or the match ended.
-  newGame(from) {
+  newGame(from, replay) {
     const want = +$('#p-match').value;
     const continuing = this.match && !this.match.over && this.match.length === want;
-    if (!continuing) {
+    this.replaying = !!replay;
+    this.diceQueue = replay ? replay.rolls.map(r => ({ ...r })) : []; this.qi = 0; this.queueNoted = false;
+    if (replay) {
+      // Same game again: restore the score, cube and position it started from.
+      this.match = replay.match ? { ...replay.match } : null;
+      if (this.match) {
+        this.matchDecisions.length = Math.min(this.matchDecisions.length, replay.matchDecLen);
+        this.matchRolls.length = Math.min(this.matchRolls.length, replay.matchRollLen);
+      }
+      this.log(`— Replaying the last game with the same dice (${replay.rolls.length} rolls recorded). —`);
+    } else if (!continuing) {
       if (want) {
         if (this.engine.match !== want) {
           if (this.engine !== mainEngine) this.engine.terminate();
@@ -105,7 +115,7 @@ export class Play {
       $('#p-log').innerHTML = '';
       if (want) this.log(`New ${want}-point match.`);
     }
-    if (!continuing) { this.matchDecisions = []; this.matchRolls = []; }
+    if (!continuing && !replay) { this.matchDecisions = []; this.matchRolls = []; }
     this.gameDecisions = []; this.gameRolls = [];
     this.pendingGrades = [];
     this.snaps = []; this.inTurn = false; this.takebacks = 0; this.resignDeclined = 0;
@@ -114,22 +124,59 @@ export class Play {
     this.input = null; this.preview = null; this.lastMove = []; this.hint = null;
     $('#p-hint').innerHTML = '';
     if (this.match && this.match.crawfordGame) this.log('Crawford game: no doubling this game.');
+    if (replay) {
+      this.h = replay.h.slice(); this.c = replay.c.slice(); this.cube = { ...replay.cube };
+      this.rememberStart(replay.start);
+      if (replay.start === 'opening') return this.opening(gen);
+      if (replay.start === 'hdice') return this.humanMove(this.roll(), gen);
+      return this.humanPreRoll(gen);
+    }
     if (from) {
       this.h = from.board.me.slice(); this.c = from.board.opp.slice();
       this.cube = from.cube && from.cube.value > 1 ? { value: from.cube.value, owner: from.cube.owner === 'me' ? 'h' : 'c' } : { value: 1, owner: 'centre' };
       this.log('Game started from the analyzer position.');
+      this.rememberStart(from.dice ? 'hdice' : 'h');
       if (from.dice) this.humanMove(from.dice, gen); else this.humanPreRoll(gen);
       return;
     }
     const s = BG.startBoard();
     this.h = s.me; this.c = s.opp;
     this.cube = { value: 1, owner: 'centre' };
+    this.rememberStart('opening');
     this.opening(gen);
+  }
+
+  // Remember how this game started, so it can be replayed with the same dice.
+  rememberStart(start) {
+    this.gameStart = { start, h: this.h.slice(), c: this.c.slice(), cube: { ...this.cube },
+      match: this.match ? { ...this.match } : null,
+      matchDecLen: this.matchDecisions.length, matchRollLen: this.matchRolls.length };
+  }
+
+  // Next roll: from the recorded game when replaying (until it runs out), otherwise random.
+  roll() {
+    if (this.qi < this.diceQueue.length) {
+      const r = this.diceQueue[this.qi++];
+      if (!r.opening) return r.dice.slice();
+    }
+    if (this.diceQueue.length && this.qi >= this.diceQueue.length && !this.queueNoted) {
+      this.queueNoted = true;
+      this.log('The recorded dice have run out — fresh random dice from here.');
+    }
+    return [die(), die()];
+  }
+
+  replaySameDice() {
+    if (!this.lastGame) return;
+    $('#p-hint').innerHTML = '';
+    this.newGame(null, this.lastGame);
   }
 
   async opening(gen) {
     let a, b;
-    for (;;) {
+    const q = this.diceQueue[this.qi];
+    if (q && q.opening) { this.qi++; [a, b] = q.dice; }
+    else for (;;) {
       a = die(); b = die();
       if (a !== b) break;
       this.log(`Opening roll: both rolled ${a}, rolling again.`);
@@ -153,7 +200,7 @@ export class Play {
     this.inTurn = true;
     this.curId = this.nextId++;
     this.snaps.push({ id: this.curId, h: this.h.slice(), c: this.c.slice(), cube: { ...this.cube },
-      logLen: $('#p-log').children.length, dice: null, lastMove: this.lastMove });
+      logLen: $('#p-log').children.length, dice: null, lastMove: this.lastMove, qi: this.qi });
   }
 
   canTakeBack() { return this.takebackOn() && this.snaps.length >= (this.inTurn ? 2 : 1); }
@@ -168,6 +215,7 @@ export class Play {
     this.gameDecisions = this.gameDecisions.filter(keep);
     this.matchDecisions = this.matchDecisions.filter(keep);
     this.h = s.h.slice(); this.c = s.c.slice(); this.cube = { ...s.cube }; this.lastMove = s.lastMove;
+    this.qi = s.dice ? s.qiAfter : s.qi; // put back the recorded dice that were used after this point
     const log = $('#p-log');
     while (log.children.length > s.logLen) log.lastChild.remove();
     this.takebacks++;
@@ -189,7 +237,7 @@ export class Play {
     this.setTurn('h');
     this.input = null; this.preview = null; this.hint = null;
     const canDouble = this.mayDouble('h');
-    if (!canDouble && $('#p-autoroll').checked) return this.humanMove([die(), die()], gen);
+    if (!canDouble && $('#p-autoroll').checked) return this.humanMove(this.roll(), gen);
     // In a race or bear-off, offer to roll and let the engine play it in one tap
     // (not needed when "Auto" is already on: Roll then auto-plays anyway).
     const rollAuto = autoEligible(this.boardFor('h')) && !$('#p-auto').checked;
@@ -198,8 +246,8 @@ export class Play {
     this.draw({});
     this.prompt('Your turn.');
     this.buttons([
-      h('button', { class: 'primary', onclick: () => { this.gradeNoDouble(); this.humanMove([die(), die()], gen); } }, 'Roll'),
-      rollAuto ? h('button', { title: 'Roll, then let the engine play the move', onclick: () => { this.gradeNoDouble(); this.humanMove([die(), die()], gen, { auto: true }); } }, 'Roll & Auto') : null,
+      h('button', { class: 'primary', onclick: () => { this.gradeNoDouble(); this.humanMove(this.roll(), gen); } }, 'Roll'),
+      rollAuto ? h('button', { title: 'Roll, then let the engine play the move', onclick: () => { this.gradeNoDouble(); this.humanMove(this.roll(), gen, { auto: true }); } }, 'Roll & Auto') : null,
       canDouble ? h('button', { onclick: () => this.humanDouble(gen) }, `Double to ${this.cube.value * 2}`) : null,
       this.undoButton(),
     ].filter(Boolean));
@@ -214,7 +262,7 @@ export class Play {
   }
   // Record a roll for the dice statistics in the summary (taken-back rolls are dropped later).
   noteRoll(who, dice, board, opening = false) {
-    const r = { who, dice, id: this.curId, blocked: false, luck: null };
+    const r = { who, dice, id: this.curId, blocked: false, luck: null, opening };
     // luck is worked out in the background; the summary waits for it
     this.track(rollLuck(board, dice, { opening }).then(l => { r.luck = l; }));
     this.gameRolls.push(r);
@@ -247,6 +295,7 @@ export class Play {
     this.beginTurn();
     const snap = this.snaps[this.snaps.length - 1];
     const roll = snap.dice ? null : this.noteRoll('h', dice, this.boardFor('h'), opening); // a retry after Undo reuses the same roll
+    if (!snap.dice) snap.qiAfter = this.qi;
     snap.dice = dice;
     this.setTurn('h');
     this.dice = dice;
@@ -387,7 +436,7 @@ export class Play {
     this.log(`You double to ${v}. ${this.takeBot.name} takes.`, 'me');
     this.draw({});
     await sleep(700);
-    this.humanMove([die(), die()], gen);
+    this.humanMove(this.roll(), gen);
   }
 
   // ---------- resign ----------
@@ -452,7 +501,7 @@ export class Play {
       if (gen !== this.gen) return;
       if (c && c.shouldDouble) return this.compOffers(gen);
     }
-    this.compMove([die(), die()], gen);
+    this.compMove(this.roll(), gen);
   }
 
   // GNUbg's own rule (play.c / getResignation): only in a race, and only when
@@ -483,7 +532,7 @@ export class Play {
       h('button', { onclick: () => {
         this.resignDeclined = n;
         this.log(`${this.botLabel()} resigns ${what}. You decline and play on.`);
-        this.compMove([die(), die()], gen);
+        this.compMove(this.roll(), gen);
       } }, 'Decline'),
     ]);
     return true;
@@ -521,7 +570,7 @@ export class Play {
         await grade(true);
         this.draw({});
         await sleep(600);
-        this.compMove([die(), die()], gen);
+        this.compMove(this.roll(), gen);
       } }, 'Take'),
       h('button', { onclick: async () => {
         this.buttons([]);
@@ -608,7 +657,7 @@ export class Play {
       if (m[winner] >= m.length) {
         m.over = true;
         s.matches = s.matches || { h: 0, c: 0 };
-        s.matches[winner]++;
+        if (!this.replaying) s.matches[winner]++;
         msg += winner === 'h' ? ` You win the match ${m.h}–${m.c}!` : ` ${this.botLabel()} wins the match ${m.c}–${m.h}.`;
         next = 'New match';
       } else {
@@ -618,16 +667,20 @@ export class Play {
         msg += ` Score: you ${m.h}, ${this.botLabel()} ${m.c} (to ${m.length}).`;
       }
     } else {
-      s.play.games++;
-      s.play[winner] += points;
+      if (!this.replaying) { s.play.games++; s.play[winner] += points; }
       next = 'New game';
     }
     saveStats(s);
     this.drawScore();
+    if (this.replaying) msg += ' (Replay — not added to your win/loss totals.)';
     this.log(msg);
     this.prompt(msg);
+    // the dice of this game, in order, for "Replay with same dice"
+    this.lastGame = this.gameStart && { ...this.gameStart,
+      rolls: this.rollsOf(this.gameRolls).map(r => ({ dice: r.dice.slice(), opening: r.opening })) };
     this.draw({ message: m && m.over ? (winner === 'h' ? 'You win the match!' : `${this.botLabel()} wins the match`) : (winner === 'h' ? 'You win!' : `${this.botLabel()} wins`) });
-    this.buttons([h('button', { class: 'primary', onclick: () => this.newGame() }, next)]);
+    this.buttons([h('button', { class: 'primary', onclick: () => this.newGame() }, next),
+      this.lastGame && this.lastGame.rolls.length ? h('button', { title: 'Play this game again from the start with the same rolls; moves are your own and the engine thinks afresh', onclick: () => this.replaySameDice() }, 'Replay with same dice') : null].filter(Boolean));
     this.showSummary(m && m.over);
   }
 
@@ -660,7 +713,7 @@ export class Play {
       const s = loadStats();
       const loss = list.reduce((a, d) => a + d.loss, 0);
       s.playHistory = s.playHistory || [];
-      s.playHistory.unshift({ t: Date.now(), kind: matchOver ? `${this.match.length}-pt match` : (this.match ? 'match game' : 'money game'),
+      s.playHistory.unshift({ t: Date.now(), kind: (this.replaying ? 'replay: ' : '') + (matchOver ? `${this.match.length}-pt match` : (this.match ? 'match game' : 'money game')),
         n: list.length, loss: +loss.toFixed(4), rating: gnubgRating(loss / list.length) });
       if (s.playHistory.length > 100) s.playHistory.length = 100;
       saveStats(s);
