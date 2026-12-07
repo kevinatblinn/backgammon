@@ -36,6 +36,8 @@ export class Play {
     this.gen = 0;
     this.turn = null;
     this.snaps = []; this.voided = new Set(); this.nextId = 1; this.curId = 0; this.inTurn = false; this.takebacks = 0;
+    this.redoStack = [];
+    this.diceQueue = []; this.qi = 0; this.recordedLen = 0;
     this.match = null;           // { length, h, c, crawfordGame, crawfordUsed, over }
     this.engine = mainEngine;
     this.cube = { value: 1, owner: 'centre' };
@@ -43,6 +45,17 @@ export class Play {
     this.idle();
     $('#p-match').addEventListener('change', () => this.drawScore());
     $('#p-resign').addEventListener('click', () => this.resignMenu());
+    // Ctrl/Cmd+Z = Undo, Ctrl+Y or Ctrl/Cmd+Shift+Z = Redo
+    document.addEventListener('keydown', e => {
+      if (!$('#tab-play').classList.contains('active') || e.target.matches('input,select,textarea')) return;
+      if (!(e.ctrlKey || e.metaKey)) return;
+      const k = e.key.toLowerCase();
+      const id = (k === 'z' && !e.shiftKey) ? 'p-undo-btn' : (k === 'y' || (k === 'z' && e.shiftKey)) ? 'p-redo' : null;
+      if (!id) return;
+      e.preventDefault();
+      const b = document.getElementById(id);
+      if (b && !b.disabled) b.click();
+    });
   }
 
   level() { return LEVELS[$('#p-level').value]; }
@@ -92,7 +105,9 @@ export class Play {
     const want = +$('#p-match').value;
     const continuing = this.match && !this.match.over && this.match.length === want;
     this.replaying = !!replay;
+    // Every roll of the game is kept here, in order, so Undo can replay the same dice.
     this.diceQueue = replay ? replay.rolls.map(r => ({ ...r })) : []; this.qi = 0; this.queueNoted = false;
+    this.recordedLen = this.diceQueue.length;
     if (replay) {
       // Same game again: restore the score, cube and position it started from.
       this.match = replay.match ? { ...replay.match } : null;
@@ -119,6 +134,7 @@ export class Play {
     this.gameDecisions = []; this.gameRolls = [];
     this.pendingGrades = [];
     this.snaps = []; this.inTurn = false; this.takebacks = 0; this.resignDeclined = 0;
+    this.redoStack = [];
     this.drawScore();
     const gen = ++this.gen;
     this.input = null; this.preview = null; this.lastMove = []; this.hint = null;
@@ -153,17 +169,20 @@ export class Play {
       matchDecLen: this.matchDecisions.length, matchRollLen: this.matchRolls.length };
   }
 
-  // Next roll: from the recorded game when replaying (until it runs out), otherwise random.
+  // Next roll: from this game's dice history if we've been here before (after Undo, or a
+  // replay of the last game), otherwise random — and the new roll is added to the history.
   roll() {
-    if (this.qi < this.diceQueue.length) {
+    while (this.qi < this.diceQueue.length) {
       const r = this.diceQueue[this.qi++];
       if (!r.opening) return r.dice.slice();
     }
-    if (this.diceQueue.length && this.qi >= this.diceQueue.length && !this.queueNoted) {
+    if (this.recordedLen && !this.queueNoted) {
       this.queueNoted = true;
       this.log('The recorded dice have run out — fresh random dice from here.');
     }
-    return [die(), die()];
+    const dice = [die(), die()];
+    this.diceQueue.push({ dice: dice.slice() }); this.qi++;
+    return dice;
   }
 
   replaySameDice() {
@@ -176,10 +195,13 @@ export class Play {
     let a, b;
     const q = this.diceQueue[this.qi];
     if (q && q.opening) { this.qi++; [a, b] = q.dice; }
-    else for (;;) {
-      a = die(); b = die();
-      if (a !== b) break;
-      this.log(`Opening roll: both rolled ${a}, rolling again.`);
+    else {
+      for (;;) {
+        a = die(); b = die();
+        if (a !== b) break;
+        this.log(`Opening roll: both rolled ${a}, rolling again.`);
+      }
+      this.diceQueue.splice(this.qi, 0, { dice: [a, b], opening: true }); this.qi++;
     }
     this.draw({ dice: [a, b], diceOwner: a > b ? 'me' : 'opp' });
     this.prompt(`You rolled ${a}, ${this.botLabel()} rolled ${b}. ${a > b ? 'You go first.' : `${this.botLabel()} goes first.`}`);
@@ -205,15 +227,56 @@ export class Play {
 
   canTakeBack() { return this.takebackOn() && this.snaps.length >= (this.inTurn ? 2 : 1); }
 
-  // Take back your previous move (and GNUbg's reply). Same dice, so it's a retry, not a reroll.
+  // Everything needed to come back to this exact spot with Redo.
+  captureState() {
+    const top = this.snaps[this.snaps.length - 1];
+    const phase = !this.inTurn ? 'offer' : top && top.dice ? 'move' : 'pre';
+    return { phase, h: this.h.slice(), c: this.c.slice(), cube: { ...this.cube }, lastMove: this.lastMove,
+      qi: this.qi, snaps: this.snaps.map(x => ({ ...x })), curId: this.curId, idMark: this.nextId,
+      voided: new Set(this.voided), takebacks: this.takebacks, resignDeclined: this.resignDeclined,
+      logNodes: [...$('#p-log').children], doublerName: this.doublerName, dice: this.dice,
+      undone: this.input ? this.input.undone.slice() : [] };
+  }
+
+  canRedo() { return !!((this.input && this.input.undone.length) || this.redoStack.length); }
+
+  // Redo: a checker you just picked back up, or a whole turn you took back — exactly as it was,
+  // with no take-back counted.
+  redo() {
+    if (this.input && this.input.undone.length) { this.hint = null; this.preview = null; this.input.redo(); this.redraw(); return; }
+    const st = this.redoStack.pop();
+    if (!st) return;
+    this.stopReplay();
+    // anything played since the take-back no longer counts
+    const voided = new Set(st.voided);
+    for (let id = st.idMark; id < this.nextId; id++) voided.add(id);
+    this.voided = voided;
+    this.h = st.h.slice(); this.c = st.c.slice(); this.cube = { ...st.cube }; this.lastMove = st.lastMove;
+    this.qi = st.qi; this.snaps = st.snaps.map(x => ({ ...x })); this.curId = st.curId;
+    this.takebacks = st.takebacks; this.resignDeclined = st.resignDeclined; this.doublerName = st.doublerName;
+    $('#p-log').replaceChildren(...st.logNodes);
+    $('#p-log').scrollTop = 1e9;
+    $('#p-hint').innerHTML = '';
+    this.input = null; this.hint = null; this.preview = null;
+    const gen = ++this.gen;
+    if (st.phase === 'offer') { this.inTurn = false; this.setTurn('c'); return this.compOffers(gen); }
+    this.inTurn = true;
+    if (st.phase === 'pre') return this.humanPreRoll(gen);
+    this.humanMove(st.dice, gen, { manual: true });
+    if (this.input) { this.input.undone = st.undone.slice(); this.redraw(); }
+  }
+
+  // A new decision of your own: the turns you took back can't be redone any more.
+  commit() { this.redoStack = []; }
+
+  // Take back your previous move (and GNUbg's reply). The dice stay the same — yours and the
+  // computer's — so it's a retry, not a reroll. Redo puts it all back.
   takeBack() {
     if (!this.canTakeBack()) return;
+    this.redoStack.push(this.captureState());
     const s = this.snaps[this.snaps.length - (this.inTurn ? 2 : 1)];
     this.snaps.length = this.snaps.indexOf(s);
     for (let id = s.id; id < this.nextId; id++) this.voided.add(id);
-    const keep = d => !this.voided.has(d.id);
-    this.gameDecisions = this.gameDecisions.filter(keep);
-    this.matchDecisions = this.matchDecisions.filter(keep);
     this.h = s.h.slice(); this.c = s.c.slice(); this.cube = { ...s.cube }; this.lastMove = s.lastMove;
     this.qi = s.dice ? s.qiAfter : s.qi; // put back the recorded dice that were used after this point
     const log = $('#p-log');
@@ -224,11 +287,14 @@ export class Play {
     this.stopReplay();
     this.inTurn = false;
     const gen = ++this.gen;
-    if (s.dice) this.humanMove(s.dice, gen); else this.humanPreRoll(gen);
+    if (s.dice) this.humanMove(s.dice, gen, { manual: true }); else this.humanPreRoll(gen); // manual: let you retry it yourself
   }
 
   undoButton() {
-    return this.takebackOn() ? h('button', { disabled: !this.canTakeBack(), onclick: () => this.takeBack() }, 'Undo') : null;
+    return this.takebackOn() ? h('button', { id: 'p-undo-btn', disabled: !this.canTakeBack(), onclick: () => this.takeBack() }, 'Undo') : null;
+  }
+  redoButton(always = false) {
+    return always || this.takebackOn() ? h('button', { id: 'p-redo', disabled: !this.canRedo(), title: 'Put back what you undid', onclick: () => this.redo() }, 'Redo') : null;
   }
 
   humanPreRoll(gen) {
@@ -249,14 +315,15 @@ export class Play {
     this.buttons([
       h('button', { class: 'primary', onclick: () => { this.gradeNoDouble(); this.humanMove(this.roll(), gen, { manual: true }); } }, 'Roll'),
       rollAuto ? h('button', { title: 'Roll, then let the engine play the move', onclick: () => { this.gradeNoDouble(); this.humanMove(this.roll(), gen, { auto: true }); } }, 'Auto') : null,
-      canDouble ? h('button', { onclick: () => this.humanDouble(gen) }, `Double to ${this.cube.value * 2}`) : null,
+      canDouble ? h('button', { onclick: () => { this.commit(); this.humanDouble(gen); } }, `Double to ${this.cube.value * 2}`) : null,
       this.undoButton(),
+      this.redoButton(),
     ].filter(Boolean));
   }
 
   // Record a graded decision for the game/match summary.
+  // Taken-back decisions stay in the list (Redo can bring them back) and are filtered out on reading.
   note(type, loss, id = this.curId) {
-    if (this.voided.has(id)) return; // that move was taken back
     const d = { type, loss, id };
     this.gameDecisions.push(d);
     this.matchDecisions.push(d);
@@ -271,6 +338,7 @@ export class Play {
     return r;
   }
   rollsOf(list) { return (list || []).filter(r => !this.voided.has(r.id)); }
+  decsOf(list) { return (list || []).filter(d => !this.voided.has(d.id)); }
   track(p) { this.pendingGrades.push(p.catch(() => {})); return p; }
 
   gradeNoDouble() {
@@ -320,11 +388,12 @@ export class Play {
     this.input.autoSelect();
     this.prompt(`You rolled ${dice[0]}-${dice[1]}.`);
     this.buttons([
-      h('button', { onclick: () => {
+      h('button', { id: 'p-undo-btn', onclick: () => {
         this.hint = null;
         if (this.input && this.input.steps.length) { this.input.undo(); this.redraw(); }
         else this.takeBack();
       } }, 'Undo'),
+      this.redoButton(true),
       h('button', { class: 'primary', id: 'p-done', disabled: true, onclick: () => this.humanDone(gen) }, 'Done'),
       h('button', { onclick: () => this.showHint() }, 'Hint'),
       eligible ? h('button', { onclick: () => this.autoMove(gen) }, 'Auto') : null,
@@ -334,6 +403,7 @@ export class Play {
 
   // Let GNUbg play the human's move (races and bear-offs).
   async autoMove(gen) {
+    this.commit();
     this.setTurn('c');
     const board = this.boardFor('h'), dice = this.dice;
     this.input = null;
@@ -358,7 +428,11 @@ export class Play {
     if (!this.input) return;
     this.preview = null; this.hint = null;
     if (t.kind === 'dice') { this.input.swapOrder(); this.redraw(); return; }
-    if (this.input.click(t)) this.redraw();
+    const n = this.input.steps.length;
+    if (this.input.click(t)) {
+      if (this.input.steps.length > n) this.input.undone = []; // a new move replaces what you undid
+      this.redraw();
+    }
   }
 
   redraw() {
@@ -367,6 +441,7 @@ export class Play {
     const v = this.input.viewState();
     this.draw({ ...v, diceOwner: 'me', hint: this.hint });
     const d = $('#p-done'); if (d) d.disabled = !this.input.complete;
+    const r = $('#p-redo'); if (r) r.disabled = !this.canRedo();
   }
 
   async showHint() {
@@ -387,6 +462,7 @@ export class Play {
 
   async humanDone(gen) {
     if (!this.input || !this.input.complete) return;
+    this.commit();
     const inp = this.input, dice = this.dice;
     this.input = null;
     this.h = inp.board.me; this.c = inp.board.opp;
@@ -474,6 +550,7 @@ export class Play {
       this.log(`You offered to resign ${['', 'a single game', 'a gammon', 'a backgammon'][n]}. ${this.botLabel()} declines${why}.`, 'me');
       return back();
     }
+    this.commit();
     const kinds = ['', '', ' (gammon)', ' (backgammon)'];
     this.log(`You resign${kinds[n]}. ${this.botLabel()} accepts.`, 'me');
     this.endGame('c', n * this.cube.value, ' by resignation');
@@ -565,6 +642,7 @@ export class Play {
     this.draw({ message: `${this.botLabel()} doubles to ${v}` });
     this.buttons([
       h('button', { class: 'primary', onclick: async () => {
+        this.commit();
         this.buttons([]);
         this.cube = { value: v, owner: 'h' };
         this.log(`${this.doublerName || this.botLabel()} doubles to ${v}. You take.`);
@@ -574,6 +652,7 @@ export class Play {
         this.compMove(this.roll(), gen);
       } }, 'Take'),
       h('button', { onclick: async () => {
+        this.commit();
         this.buttons([]);
         this.log(`${this.doublerName || this.botLabel()} doubles to ${v}. You pass.`);
         await grade(false);
@@ -597,6 +676,7 @@ export class Play {
           explainBlock(() => cubePrompt({ board: this.boardFor('c'), cube: g, cubeState: this.cubeFor('c'), match: this.matchFor('c'), role: 'take' })));
       } }, 'Hint'),
       this.undoButton(),
+      this.redoButton(),
     ].filter(Boolean));
   }
 
@@ -695,21 +775,22 @@ export class Play {
     const gameRolls = this.rollsOf(this.gameRolls), matchRolls = this.rollsOf(this.matchRolls);
     const oneGameMatch = matchOver && matchRolls.length === gameRolls.length;
     const them = this.botLabel();
-    if (!this.grading() && !this.gameDecisions.length) {
+    const gameDecisions = this.decsOf(this.gameDecisions), matchDecisions = this.decsOf(this.matchDecisions);
+    if (!this.grading() && !gameDecisions.length) {
       box.append(summaryCard('Game summary', []));
       box.append(rollStatsCard(oneGameMatch ? 'Dice — match' : 'Dice — this game', gameRolls, them));
       if (matchOver && !oneGameMatch) box.append(rollStatsCard(`Dice — ${this.match.length}-point match`, matchRolls, them));
       return;
     }
     if (this.takebacks) box.append(h('p', { class: 'small' }, `You took back ${this.takebacks} move${this.takebacks > 1 ? 's' : ''} this game; taken-back moves aren't counted.`));
-    box.append(summaryCard(oneGameMatch ? `Match summary (${this.match.length}-point match)` : 'Game summary', this.gameDecisions));
+    box.append(summaryCard(oneGameMatch ? `Match summary (${this.match.length}-point match)` : 'Game summary', gameDecisions));
     box.append(rollStatsCard(oneGameMatch ? 'Dice — match' : 'Dice — this game', gameRolls, them));
     if (matchOver && !oneGameMatch) {
-      box.append(summaryCard(`Match summary (${this.match.length}-point match)`, this.matchDecisions));
+      box.append(summaryCard(`Match summary (${this.match.length}-point match)`, matchDecisions));
       box.append(rollStatsCard(`Dice — ${this.match.length}-point match`, matchRolls, them));
     }
     // keep a short history for the Stats page
-    const list = matchOver ? this.matchDecisions : this.gameDecisions;
+    const list = matchOver ? matchDecisions : gameDecisions;
     if (list.length) {
       const s = loadStats();
       const loss = list.reduce((a, d) => a + d.loss, 0);

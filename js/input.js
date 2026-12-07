@@ -10,6 +10,7 @@ export class MoveInput {
     this.seqs = legalSequences(board, dice[0], dice[1]);
     this.maxLen = this.seqs.length ? this.seqs[0].steps.length : 0;
     this.steps = [];
+    this.undone = [];              // steps taken back with undo(), for redo()
     this.board = board;
     this.selected = null;
     this.quick = false;            // one-tap mode: tapping a checker moves it
@@ -111,7 +112,7 @@ export class MoveInput {
 
   undo() {
     if (!this.steps.length) return false;
-    this.steps.pop();
+    this.undone.push(this.steps.pop());
     this.board = this.start;
     for (const st of this.steps) this.board = applyStep(this.board, st);
     this.selected = null;
@@ -121,6 +122,11 @@ export class MoveInput {
 
   // Next step toward the move whose result has `targetKey`. Resets the
   // partial move first if what's been played can't reach it.
+  redo() {
+    if (!this.undone.length) return false;
+    return this.applyOne(this.undone.pop());
+  }
+
   hintStep(targetKey) {
     const find = () => {
       const n = this.steps.length;
@@ -133,7 +139,7 @@ export class MoveInput {
     return st;
   }
 
-  reset() { this.steps = []; this.board = this.start; this.selected = null; this.hinted = null; }
+  reset() { this.undone = []; this.steps = []; this.board = this.start; this.selected = null; this.hinted = null; }
 
   viewState() {
     return {
